@@ -1,0 +1,64 @@
+<UserControl x:Class="AecPdfStudio.Desktop.Controls.BottomMarkupsPanelControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource PanelSurfaceBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="26" />
+            <RowDefinition Height="24" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Panel Header -->
+        <Border Grid.Row="0"
+                Background="{StaticResource PanelHeaderBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,1,0,1"
+                Padding="8,0">
+            <DockPanel>
+                <TextBlock Text="{Binding Title}"
+                           VerticalAlignment="Center"
+                           FontWeight="SemiBold"
+                           FontSize="11.5"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="  —  Stage 1 Placeholder (Markups List Synchronization in Stage 3)"
+                           VerticalAlignment="Center"
+                           FontSize="11"
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+            </DockPanel>
+        </Border>
+
+        <!-- Planned Column Headers -->
+        <ItemsControl Grid.Row="1"
+                      ItemsSource="{Binding PlannedColumns}"
+                      Background="#F8F9FB"
+                      BorderBrush="{StaticResource BorderSubtleBrush}"
+                      BorderThickness="0,0,0,1">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <UniformGrid Rows="1" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border BorderBrush="{StaticResource BorderSubtleBrush}"
+                            BorderThickness="0,0,1,0"
+                            Padding="6,3">
+                        <TextBlock Text="{Binding}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Empty Table State -->
+        <TextBlock Grid.Row="2"
+                   Text="{Binding PlaceholderSummary}"
+                   VerticalAlignment="Center"
+                   HorizontalAlignment="Center"
+                   FontSize="11.5"
+                   Foreground="{StaticResource TextSecondaryBrush}" />
+    </Grid>
+</UserControl>

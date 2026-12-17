@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AecPdfStudio.Core/AecPdfStudio.Core.csproj" />
+    <Project Path="src/AecPdfStudio.Desktop/AecPdfStudio.Desktop.csproj" />
+    <Project Path="src/AecPdfStudio.ViewModels/AecPdfStudio.ViewModels.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AecPdfStudio.Tests/AecPdfStudio.Tests.csproj" />
+  </Folder>
+</Solution>

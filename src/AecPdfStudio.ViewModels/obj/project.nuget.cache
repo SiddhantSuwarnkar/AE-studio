@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "DW3aO2aEm1E=",
+  "success": true,
+  "projectFilePath": "C:\\New Architect\\Application\\src\\AecPdfStudio.ViewModels\\AecPdfStudio.ViewModels.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\Admin\\.nuget\\packages\\communitytoolkit.mvvm\\8.4.2\\communitytoolkit.mvvm.8.4.2.nupkg.sha512"
+  ],
+  "logs": []
+}

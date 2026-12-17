@@ -1,0 +1,42 @@
+<UserControl x:Class="AecPdfStudio.Desktop.Controls.SidePanelHostControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource PanelSurfaceBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="28" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="{StaticResource PanelHeaderBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="8,0">
+            <TextBlock Text="{Binding Title}"
+                       VerticalAlignment="Center"
+                       FontWeight="SemiBold"
+                       FontSize="12"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+        </Border>
+
+        <Border Grid.Row="1" Padding="12">
+            <StackPanel>
+                <Border Background="{StaticResource PlaceholderBadgeBrush}"
+                        BorderBrush="#B6CEFF"
+                        BorderThickness="1"
+                        Padding="8,6"
+                        Margin="0,0,0,10">
+                    <TextBlock Text="Stage 1 Placeholder Panel"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource AccentBlueBrush}" />
+                </Border>
+                <TextBlock Text="{Binding PlaceholderSummary}"
+                           TextWrapping="Wrap"
+                           FontSize="11.5"
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

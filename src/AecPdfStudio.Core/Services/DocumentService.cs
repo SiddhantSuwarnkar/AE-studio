@@ -3,16 +3,21 @@ using AecPdfStudio.Core.Models;
 namespace AecPdfStudio.Core.Services;
 
 /// <summary>
-/// Opens PDF documents via the modular IPdfEngineService and populates DocumentTabModel metadata.
+/// Coordinates PDFium session opening and PDFsharp annotation/layer persistence.
 /// </summary>
 public sealed class DocumentService : IDocumentService
 {
     private readonly IPdfEngineService _pdfEngine;
+    private readonly IPdfPersistenceService _persistence;
     private readonly IWorkspaceLogService _log;
 
-    public DocumentService(IPdfEngineService pdfEngine, IWorkspaceLogService log)
+    public DocumentService(
+        IPdfEngineService pdfEngine,
+        IPdfPersistenceService persistence,
+        IWorkspaceLogService log)
     {
         _pdfEngine = pdfEngine;
+        _persistence = persistence;
         _log = log;
     }
 
@@ -22,19 +27,26 @@ public sealed class DocumentService : IDocumentService
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(filePath))
-        {
             throw new ArgumentException("File path cannot be empty.", nameof(filePath));
-        }
 
         if (!File.Exists(filePath))
-        {
             throw new FileNotFoundException("The selected PDF file could not be found.", filePath);
-        }
 
         var fileInfo = new FileInfo(filePath);
         var session = await _pdfEngine.OpenDocumentAsync(filePath, password, cancellationToken);
 
-        _log.Info($"Opened PDF '{fileInfo.FullName}' ({fileInfo.Length} bytes, {session.PageCount} pages).");
+        PdfLoadedReviewData reviewData;
+        try
+        {
+            reviewData = await _persistence.LoadReviewDataAsync(filePath, password, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _log.Warning($"Could not parse existing annotations/layers from '{fileInfo.Name}': {ex.Message}");
+            reviewData = new PdfLoadedReviewData([], []);
+        }
+
+        _log.Info($"Opened PDF '{fileInfo.FullName}' ({fileInfo.Length} bytes, {session.PageCount} pages, {reviewData.Annotations.Count} annotations, {reviewData.Layers.Count} layers).");
 
         return new DocumentTabModel
         {
@@ -45,11 +57,24 @@ public sealed class DocumentService : IDocumentService
             TotalPages = session.PageCount,
             ZoomPercent = 100.0,
             Pages = session.Pages,
+            Annotations = reviewData.Annotations,
+            Layers = reviewData.Layers,
             Title = session.Title,
             Author = session.Author,
             Subject = session.Subject,
             Creator = session.Creator,
             Session = session
         };
+    }
+
+    public async Task SaveDocumentAsync(
+        string sourcePath,
+        string targetPath,
+        IReadOnlyList<AnnotationModel> annotations,
+        IReadOnlyList<PdfLayerModel> layers,
+        CancellationToken cancellationToken = default)
+    {
+        await _persistence.SaveReviewDataAsync(sourcePath, targetPath, annotations, layers, cancellationToken);
+        _log.Info($"Saved PDF '{targetPath}' with {annotations.Count} annotations and {layers.Count} layers.");
     }
 }

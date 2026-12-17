@@ -2,7 +2,9 @@ using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using AecPdfStudio.Core.Pdfium;
+using AecPdfStudio.Core.PdfSharp;
 using AecPdfStudio.Core.Services;
+using AecPdfStudio.Core.Storage;
 using AecPdfStudio.Desktop.Services;
 using AecPdfStudio.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,15 +34,21 @@ public partial class App : Application
         ConfigureServices(services);
         _serviceProvider = services.BuildServiceProvider();
 
-        Log.Information("AEC PDF Studio Stage 2 starting.");
+        Log.Information("AEC PDF Studio Milestone 2 starting.");
 
         var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
         mainWindow.Show();
 
-        if (e.Args.Length > 0 && File.Exists(e.Args[0]))
+        var vm = _serviceProvider.GetRequiredService<MainViewModel>();
+        _ = InitializeAppAsync(vm, e.Args);
+    }
+
+    private static async Task InitializeAppAsync(MainViewModel vm, string[] args)
+    {
+        await vm.InitializeAsync();
+        if (args.Length > 0 && File.Exists(args[0]))
         {
-            var vm = _serviceProvider.GetRequiredService<MainViewModel>();
-            _ = vm.OpenFilePathAsync(e.Args[0]);
+            await vm.OpenFilePathAsync(args[0]);
         }
     }
 
@@ -49,7 +57,10 @@ public partial class App : Application
         services.AddSingleton(Log.Logger);
         services.AddSingleton<IWorkspaceLogService, SerilogWorkspaceLogService>();
         services.AddSingleton<IPdfEngineService, PdfiumEngineService>();
+        services.AddSingleton<IPdfPersistenceService, PdfSharpPersistenceService>();
+        services.AddSingleton<IToolChestService, SqliteToolChestService>();
         services.AddSingleton<IFileDialogService, WpfFileDialogService>();
+        services.AddSingleton<ISaveFileDialogService, WpfSaveFileDialogService>();
         services.AddSingleton<IPasswordPromptService, WpfPasswordPromptService>();
         services.AddSingleton<IUserNotificationService, WpfUserNotificationService>();
         services.AddSingleton<IDocumentService, DocumentService>();

@@ -20,7 +20,7 @@ public sealed class DocumentServiceTests : IDisposable
     {
         var path = Path.Combine(_tempDir, "valid.pdf");
         await File.WriteAllTextAsync(path, "%PDF-1.4\n%%EOF");
-        var service = new DocumentService(new StubPdfEngineService(pageCount: 3), _log);
+        var service = new DocumentService(new StubPdfEngineService(pageCount: 3), new StubPersistenceService(), _log);
 
         using var model = await service.OpenDocumentAsync(path);
 
@@ -35,7 +35,7 @@ public sealed class DocumentServiceTests : IDisposable
     [Fact]
     public async Task OpenDocumentAsync_MissingFile_ThrowsFileNotFoundException()
     {
-        var service = new DocumentService(new StubPdfEngineService(1), _log);
+        var service = new DocumentService(new StubPdfEngineService(1), new StubPersistenceService(), _log);
         await Should.ThrowAsync<FileNotFoundException>(() => service.OpenDocumentAsync(Path.Combine(_tempDir, "missing.pdf")));
     }
 
@@ -54,6 +54,8 @@ public sealed class DocumentServiceTests : IDisposable
             var pages = Enumerable.Range(0, pageCount).Select(i => new PdfPageInfo(i, 612, 792)).ToList();
             return Task.FromResult<IPdfDocumentSession>(new StubSession(filePath, pages));
         }
+        public Task FlattenDocumentAsync(string sourcePath, string targetPath, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
         public void Dispose() { }
     }
 
@@ -66,9 +68,23 @@ public sealed class DocumentServiceTests : IDisposable
         public string? Author => "UnitTest";
         public string? Subject => null;
         public string? Creator => null;
-        public Task<RenderedPageBitmap> RenderPageAsync(int pageIndex, int widthPx, int heightPx, int rotationSteps, CancellationToken cancellationToken = default)
+        public Task<RenderedPageBitmap> RenderPageAsync(int pageIndex, int widthPx, int heightPx, int rotationSteps, CancellationToken cancellationToken = default, bool renderAnnotations = true)
             => Task.FromResult(new RenderedPageBitmap(widthPx, heightPx, widthPx * 4, new byte[widthPx * heightPx * 4]));
+        public Task<IReadOnlyList<TextSearchResult>> SearchTextAsync(string query, bool matchCase = false, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<TextSearchResult>>([]);
         public void Dispose() { }
+    }
+
+    private sealed class StubPersistenceService : IPdfPersistenceService
+    {
+        public Task<PdfLoadedReviewData> LoadReviewDataAsync(string filePath, string? password = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(new PdfLoadedReviewData([], []));
+        public Task SaveReviewDataAsync(string sourcePath, string targetPath, IReadOnlyList<AnnotationModel> annotations, IReadOnlyList<PdfLayerModel> layers, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+        public Task ExportMarkupsCsvAsync(string csvPath, IReadOnlyList<AnnotationModel> annotations, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+        public Task ExportMarkupSummaryPdfAsync(string pdfPath, string documentName, IReadOnlyList<AnnotationModel> annotations, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 
     private sealed class TestLogService : IWorkspaceLogService

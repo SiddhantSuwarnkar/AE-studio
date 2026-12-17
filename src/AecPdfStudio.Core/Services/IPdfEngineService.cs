@@ -20,16 +20,24 @@ public interface IPdfDocumentSession : IDisposable
         int widthPx,
         int heightPx,
         int rotationSteps,
+        CancellationToken cancellationToken = default,
+        bool renderAnnotations = false);
+
+    Task<IReadOnlyList<TextSearchResult>> SearchTextAsync(
+        string query,
+        bool matchCase,
         CancellationToken cancellationToken = default);
 }
 
-/// <summary>
-/// Modular PDF engine abstraction decoupling document/UI layers from PDFium.
-/// </summary>
 public interface IPdfEngineService : IDisposable
 {
     Task<IPdfDocumentSession> OpenDocumentAsync(
         string filePath,
         string? password = null,
+        CancellationToken cancellationToken = default);
+
+    Task FlattenDocumentAsync(
+        string sourcePath,
+        string targetPath,
         CancellationToken cancellationToken = default);
 }

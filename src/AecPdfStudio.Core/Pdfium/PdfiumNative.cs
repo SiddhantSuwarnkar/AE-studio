@@ -101,4 +101,64 @@ internal static partial class PdfiumNative
         [MarshalAs(UnmanagedType.LPUTF8Str)] string tag,
         byte[]? buffer,
         uint buflen);
+
+    // Text Search & Extraction (fpdf_text.h)
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr FPDFText_LoadPage(IntPtr page);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void FPDFText_ClosePage(IntPtr textPage);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int FPDFText_CountChars(IntPtr textPage);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int FPDFText_GetText(IntPtr textPage, int startIndex, int count, ushort[] result);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int FPDFText_GetCharBox(
+        IntPtr textPage,
+        int index,
+        out double left,
+        out double right,
+        out double bottom,
+        out double top);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr FPDFText_FindStart(
+        IntPtr textPage,
+        [MarshalAs(UnmanagedType.LPWStr)] string findWhat,
+        uint flags,
+        int startIndex);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool FPDFText_FindNext(IntPtr handle);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void FPDFText_FindClose(IntPtr handle);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int FPDFText_GetSchResultIndex(IntPtr handle);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int FPDFText_GetSchCount(IntPtr handle);
+
+    // Flatten & Save (fpdf_flatten.h, fpdf_save.h)
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int FPDFPage_Flatten(IntPtr page, int nFlag);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate int WriteBlockDelegate(IntPtr pThis, IntPtr pData, uint size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FPDF_FILEWRITE
+    {
+        public int version;
+        public IntPtr WriteBlock;
+    }
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool FPDF_SaveAsCopy(IntPtr document, ref FPDF_FILEWRITE pFileWrite, uint flags);
 }

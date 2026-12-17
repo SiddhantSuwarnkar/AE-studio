@@ -1,11 +1,12 @@
 using System.Collections.ObjectModel;
+using AecPdfStudio.Core.Annotations;
 using AecPdfStudio.Core.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AecPdfStudio.ViewModels;
 
 /// <summary>
-/// ViewModel representing an open PDF document tab, its pages, thumbnails, and viewport state.
+/// ViewModel representing an open PDF document tab, its pages, thumbnails, annotations, OCG layers, and Undo/Redo state.
 /// </summary>
 public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
 {
@@ -14,6 +15,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
     private bool _disposed;
 
     public DocumentTabModel Model { get; }
+    public UndoRedoManager UndoRedo { get; } = new();
 
     public DocumentTabViewModel(DocumentTabModel model)
     {
@@ -22,6 +24,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
         _totalPages = model.TotalPages;
         _zoomPercent = model.ZoomPercent;
         _rotationDegrees = model.RotationDegrees;
+        _isModified = model.IsModified;
 
         var pageInfos = model.Pages.Count > 0
             ? model.Pages
@@ -38,11 +41,28 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
                 IsSelected = info.PageIndex == 0
             });
         }
+
+        foreach (var layer in model.Layers)
+        {
+            AddLayerViewModel(layer);
+        }
+
+        foreach (var annot in model.Annotations)
+        {
+            Annotations.Add(new AnnotationItemViewModel(annot));
+        }
+
+        UndoRedo.StateChanged += () =>
+        {
+            IsModified = true;
+            AnnotationsChanged?.Invoke();
+        };
     }
 
     public Guid Id => Model.Id;
     public string FileName => Model.FileName;
-    public string FilePath => Model.FilePath;
+    public string FilePath { get => _filePath ?? Model.FilePath; set => _filePath = value; }
+    private string? _filePath;
     public long FileSizeBytes => Model.FileSizeBytes;
     public string? Title => Model.Title;
     public string? Author => Model.Author;
@@ -51,6 +71,11 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<PageViewItemViewModel> Pages { get; } = [];
     public ObservableCollection<ThumbnailItemViewModel> Thumbnails { get; } = [];
+    public ObservableCollection<AnnotationItemViewModel> Annotations { get; } = [];
+    public ObservableCollection<AnnotationItemViewModel> SelectedAnnotations { get; } = [];
+    public ObservableCollection<LayerItemViewModel> Layers { get; } = [];
+
+    public event Action? AnnotationsChanged;
 
     public string FileSizeDisplay => FileSizeBytes switch
     {
@@ -77,11 +102,15 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
     private int _rotationDegrees;
 
     [ObservableProperty]
+    private bool _isModified;
+
+    [ObservableProperty]
     private bool _isRendering;
 
     [ObservableProperty]
     private string _pageNumberInput = "1";
 
+    public string TabHeaderText => IsModified ? $"{FileName}*" : FileName;
     public string PageStatusText => $"Page {CurrentPage} of {TotalPages}";
     public string ZoomText => $"{ZoomPercent:F0}%";
     public string RotationText => $"{RotationDegrees}°";
@@ -93,6 +122,12 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
             var idx = Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1);
             return Pages.Count > 0 ? Pages[idx].Info.DimensionsDisplay : "—";
         }
+    }
+
+    partial void OnIsModifiedChanged(bool value)
+    {
+        Model.IsModified = value;
+        OnPropertyChanged(nameof(TabHeaderText));
     }
 
     partial void OnCurrentPageChanged(int value)
@@ -125,6 +160,202 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
         {
             page.UpdateDisplaySize(ZoomPercent, RotationDegrees);
         }
+    }
+
+    public void AddAnnotation(AnnotationModel model)
+    {
+        var backing = Model.Annotations;
+        var cmd = new AddAnnotationCommand(backing, model);
+        UndoRedo.Execute(cmd);
+        var vm = new AnnotationItemViewModel(model);
+        Annotations.Add(vm);
+        SelectSingleAnnotation(vm);
+        AnnotationsChanged?.Invoke();
+    }
+
+    public void DeleteSelectedAnnotations()
+    {
+        var unlocked = SelectedAnnotations.Where(a => !a.IsLocked).ToList();
+        if (unlocked.Count == 0) return;
+
+        var models = unlocked.Select(a => a.Model).ToList();
+        UndoRedo.Execute(new RemoveAnnotationsCommand(Model.Annotations, models));
+
+        foreach (var item in unlocked)
+        {
+            Annotations.Remove(item);
+            SelectedAnnotations.Remove(item);
+        }
+        AnnotationsChanged?.Invoke();
+    }
+
+    public void SyncAnnotationsFromModel()
+    {
+        var existingById = Annotations.ToDictionary(a => a.Id);
+        Annotations.Clear();
+        foreach (var m in Model.Annotations)
+        {
+            Annotations.Add(existingById.TryGetValue(m.Id, out var vm) ? vm : new AnnotationItemViewModel(m));
+        }
+
+        foreach (var vm in Annotations) vm.NotifyAllChanged();
+        SelectedAnnotations.Clear();
+        foreach (var vm in Annotations.Where(a => a.IsSelected))
+        {
+            SelectedAnnotations.Add(vm);
+        }
+        AnnotationsChanged?.Invoke();
+    }
+
+    public void SelectSingleAnnotation(AnnotationItemViewModel? item, bool includeGroup = true)
+    {
+        foreach (var a in Annotations) a.IsSelected = false;
+        SelectedAnnotations.Clear();
+
+        if (item is null)
+        {
+            AnnotationsChanged?.Invoke();
+            return;
+        }
+
+        if (includeGroup && !string.IsNullOrEmpty(item.GroupId))
+        {
+            foreach (var member in Annotations.Where(a => a.GroupId == item.GroupId))
+            {
+                member.IsSelected = true;
+                SelectedAnnotations.Add(member);
+            }
+        }
+        else
+        {
+            item.IsSelected = true;
+            SelectedAnnotations.Add(item);
+        }
+
+        AnnotationsChanged?.Invoke();
+    }
+
+    public void ToggleAnnotationSelection(AnnotationItemViewModel item)
+    {
+        if (item.IsSelected)
+        {
+            item.IsSelected = false;
+            SelectedAnnotations.Remove(item);
+        }
+        else
+        {
+            item.IsSelected = true;
+            SelectedAnnotations.Add(item);
+        }
+        AnnotationsChanged?.Invoke();
+    }
+
+    public void ClearSelection() => SelectSingleAnnotation(null);
+
+    public void GroupSelected()
+    {
+        if (SelectedAnnotations.Count < 2) return;
+        var gid = Guid.NewGuid().ToString("N");
+        UndoRedo.Execute(new GroupAnnotationsCommand([.. SelectedAnnotations.Select(a => a.Model)], gid));
+        foreach (var a in SelectedAnnotations) a.NotifyAllChanged();
+        AnnotationsChanged?.Invoke();
+    }
+
+    public void UngroupSelected()
+    {
+        if (SelectedAnnotations.Count == 0) return;
+        UndoRedo.Execute(new UngroupAnnotationsCommand([.. SelectedAnnotations.Select(a => a.Model)]));
+        foreach (var a in SelectedAnnotations) a.NotifyAllChanged();
+        AnnotationsChanged?.Invoke();
+    }
+
+    public void ToggleLockSelected()
+    {
+        if (SelectedAnnotations.Count == 0) return;
+        var newLock = !SelectedAnnotations.All(a => a.IsLocked);
+        foreach (var a in SelectedAnnotations) a.IsLocked = newLock;
+        IsModified = true;
+        AnnotationsChanged?.Invoke();
+    }
+
+    public void Undo()
+    {
+        if (!UndoRedo.CanUndo) return;
+        UndoRedo.Undo();
+        SyncAnnotationsFromModel();
+    }
+
+    public void Redo()
+    {
+        if (!UndoRedo.CanRedo) return;
+        UndoRedo.Redo();
+        SyncAnnotationsFromModel();
+    }
+
+    public LayerItemViewModel AddLayer(string name)
+    {
+        var layer = new PdfLayerModel { Name = name };
+        Model.Layers.Add(layer);
+        var vm = AddLayerViewModel(layer);
+        IsModified = true;
+        return vm;
+    }
+
+    public void RenameLayer(LayerItemViewModel layer, string newName)
+    {
+        layer.Name = newName;
+        foreach (var a in Annotations.Where(a => a.LayerId == layer.Id))
+        {
+            a.Model.LayerName = newName;
+            a.NotifyAllChanged();
+        }
+        IsModified = true;
+    }
+
+    public void DeleteLayer(LayerItemViewModel layer)
+    {
+        Model.Layers.Remove(layer.Model);
+        Layers.Remove(layer);
+        foreach (var a in Annotations.Where(a => a.LayerId == layer.Id))
+        {
+            a.Model.LayerId = null;
+            a.Model.LayerName = string.Empty;
+            a.IsVisible = true;
+            a.NotifyAllChanged();
+        }
+        IsModified = true;
+        AnnotationsChanged?.Invoke();
+    }
+
+    public void AssignSelectedToLayer(LayerItemViewModel? layer)
+    {
+        foreach (var a in SelectedAnnotations)
+        {
+            a.Model.LayerId = layer?.Id;
+            a.Model.LayerName = layer?.Name ?? string.Empty;
+            a.IsVisible = layer?.IsVisible ?? true;
+            a.NotifyAllChanged();
+        }
+        IsModified = true;
+        AnnotationsChanged?.Invoke();
+    }
+
+    private LayerItemViewModel AddLayerViewModel(PdfLayerModel model)
+    {
+        var vm = new LayerItemViewModel(model);
+        vm.VisibilityChanged += OnLayerVisibilityChanged;
+        Layers.Add(vm);
+        return vm;
+    }
+
+    private void OnLayerVisibilityChanged(LayerItemViewModel layer)
+    {
+        foreach (var a in Annotations.Where(a => a.LayerId == layer.Id))
+        {
+            a.IsVisible = layer.IsVisible;
+        }
+        IsModified = true;
+        AnnotationsChanged?.Invoke();
     }
 
     public void CancelPendingRenders()
@@ -160,7 +391,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
             var pxH = Math.Clamp((int)Math.Round(pageVm.DisplayHeight * dpiScale), 1, 8192);
             var rotSteps = ((targetRot / 90) % 4 + 4) % 4;
 
-            var bmp = await Model.Session.RenderPageAsync(pageIndex, pxW, pxH, rotSteps, token);
+            var bmp = await Model.Session.RenderPageAsync(pageIndex, pxW, pxH, rotSteps, token, renderAnnotations: false);
             if (!token.IsCancellationRequested && !_disposed)
             {
                 pageVm.RenderedBitmap = bmp;
@@ -168,10 +399,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
                 pageVm.RenderedRotation = targetRot;
             }
         }
-        catch (OperationCanceledException)
-        {
-            // Expected when user zooms/pans rapidly.
-        }
+        catch (OperationCanceledException) { }
         finally
         {
             pageVm.IsLoading = false;
@@ -210,16 +438,13 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
             var wPx = Math.Max(1, (int)Math.Round(wPt * scale));
             var hPx = Math.Max(1, (int)Math.Round(hPt * scale));
 
-            var bmp = await Model.Session.RenderPageAsync(pageIndex, wPx, hPx, 0, token);
+            var bmp = await Model.Session.RenderPageAsync(pageIndex, wPx, hPx, 0, token, renderAnnotations: true);
             if (!token.IsCancellationRequested && !_disposed)
             {
                 thumb.ThumbnailBitmap = bmp;
             }
         }
-        catch (OperationCanceledException)
-        {
-            // Expected on document close.
-        }
+        catch (OperationCanceledException) { }
         finally
         {
             thumb.IsLoading = false;

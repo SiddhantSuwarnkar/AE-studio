@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using AecPdfStudio.Core.Annotations;
 using AecPdfStudio.Core.Models;
 using AecPdfStudio.Core.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -7,28 +8,46 @@ using CommunityToolkit.Mvvm.Input;
 namespace AecPdfStudio.ViewModels;
 
 /// <summary>
-/// Main shell ViewModel coordinating document tabs, PDFium rendering, navigation, zoom/pan, and dockable panels.
+/// Main shell ViewModel coordinating document tabs, PDFium rendering, annotation tools,
+/// Dynamic Properties toolbar, Layers, Tool Chest, Markups List, and Search.
 /// </summary>
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly IDocumentService _documentService;
+    private readonly IPdfEngineService _pdfEngine;
+    private readonly IPdfPersistenceService _persistence;
     private readonly IFileDialogService _fileDialogService;
+    private readonly ISaveFileDialogService _saveFileDialogService;
     private readonly IPasswordPromptService _passwordPrompt;
     private readonly IUserNotificationService _notifications;
     private readonly IWorkspaceLogService _log;
 
+    private List<AnnotationModel> _clipboard = [];
+    private AnnotationStyle? _formatPainterStyle;
+
     public MainViewModel(
         IDocumentService documentService,
+        IPdfEngineService pdfEngine,
+        IPdfPersistenceService persistence,
+        IToolChestService toolChestService,
         IFileDialogService fileDialogService,
+        ISaveFileDialogService saveFileDialogService,
         IPasswordPromptService passwordPrompt,
         IUserNotificationService notifications,
         IWorkspaceLogService log)
     {
         _documentService = documentService;
+        _pdfEngine = pdfEngine;
+        _persistence = persistence;
         _fileDialogService = fileDialogService;
+        _saveFileDialogService = saveFileDialogService;
         _passwordPrompt = passwordPrompt;
         _notifications = notifications;
         _log = log;
+
+        MarkupsList = new MarkupsListViewModel(persistence, saveFileDialogService, notifications);
+        ToolChest = new ToolChestViewModel(toolChestService, saveFileDialogService);
+        SearchPanel = new SearchPanelViewModel();
 
         LeftPanels =
         [
@@ -36,19 +55,40 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             new BookmarksPanelViewModel(),
             new ToolChestPanelViewModel(),
             new LayersPanelViewModel(),
-            new MeasurementsPanelViewModel()
+            new MeasurementsPanelViewModel(),
+            new SearchPanelHostViewModel()
         ];
 
         _activeLeftPanel = LeftPanels[0];
+
+        MarkupsList.MarkupActivated += item =>
+        {
+            NavigateToPage(item.PageNumber);
+            SyncDynamicPropertiesFromSelection();
+        };
+
+        ToolChest.PresetActivated += OnToolChestPresetActivated;
+        SearchPanel.ResultSelected += res => NavigateToPage(res.PageNumber);
     }
 
     public ObservableCollection<DocumentTabViewModel> OpenTabs { get; } = [];
     public IReadOnlyList<WorkspacePanelViewModel> LeftPanels { get; }
     public PropertiesPanelViewModel PropertiesPanel { get; } = new();
-    public MarkupsListPanelViewModel MarkupsListPanel { get; } = new();
+    public MarkupsListViewModel MarkupsList { get; }
+    public ToolChestViewModel ToolChest { get; }
+    public SearchPanelViewModel SearchPanel { get; }
+
+    public IReadOnlyList<string> FontFamilyOptions { get; } = ["Segoe UI", "Arial", "Calibri", "Consolas", "Times New Roman"];
+    public IReadOnlyList<double> FontSizeOptions { get; } = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48];
+    public IReadOnlyList<double> LineWidthOptions { get; } = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12];
+    public IReadOnlyList<string> ColorPalette { get; } = ["#E53935", "#1E88E5", "#43A047", "#FDD835", "#FB8C00", "#8E24AA", "#1B1F24", "#FFFFFF", "#00000000"];
+    public IReadOnlyList<LineStyleKind> LineStyleOptions { get; } = [LineStyleKind.Solid, LineStyleKind.Dashed, LineStyleKind.Dotted];
+    public IReadOnlyList<LineEndingKind> LineEndingOptions { get; } = [LineEndingKind.None, LineEndingKind.ClosedArrow, LineEndingKind.OpenArrow, LineEndingKind.Diamond, LineEndingKind.Circle, LineEndingKind.Butt];
+    public IReadOnlyList<string> StatusOptions { get; } = ["None", "Accepted", "Rejected", "Cancelled", "Completed"];
 
     public event Action<int>? ScrollToPageRequested;
     public event Func<(double Width, double Height)>? ViewportSizeRequested;
+    public event Action? OverlayInvalidated;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOpenDocument))]
@@ -56,7 +96,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(StatusZoomText))]
     [NotifyPropertyChangedFor(nameof(StatusDimensionsText))]
     [NotifyPropertyChangedFor(nameof(StatusDocumentInfo))]
+    [NotifyPropertyChangedFor(nameof(SelectedAnnotation))]
     [NotifyCanExecuteChangedFor(nameof(CloseActiveTabCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SaveDocumentCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SaveDocumentAsCommand))]
+    [NotifyCanExecuteChangedFor(nameof(FlattenDocumentCommand))]
     [NotifyCanExecuteChangedFor(nameof(ZoomInCommand))]
     [NotifyCanExecuteChangedFor(nameof(ZoomOutCommand))]
     [NotifyCanExecuteChangedFor(nameof(ResetZoomCommand))]
@@ -68,6 +112,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyCanExecuteChangedFor(nameof(LastPageCommand))]
     [NotifyCanExecuteChangedFor(nameof(GoToPageCommand))]
     [NotifyCanExecuteChangedFor(nameof(RotateClockwiseCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UndoCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RedoCommand))]
     private DocumentTabViewModel? _selectedTab;
 
     [ObservableProperty]
@@ -86,12 +132,47 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _isDocumentLoading;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTextToolbarVisible))]
+    [NotifyPropertyChangedFor(nameof(IsShapeToolbarVisible))]
+    [NotifyPropertyChangedFor(nameof(IsFormatPainterActive))]
     private string _activeCursorTool = "Select";
+
+    [ObservableProperty]
+    private AnnotationStyle _activeStyle = new();
+
+    [ObservableProperty]
+    private AnnotationSubtype? _activeToolSubtype;
+
+    [ObservableProperty]
+    private ToolChestPresetModel? _activePreset;
 
     [ObservableProperty]
     private string _statusMessage = "Ready — Open a PDF via File > Open or Ctrl+O";
 
     public bool HasOpenDocument => SelectedTab is not null;
+    public AnnotationItemViewModel? SelectedAnnotation => SelectedTab?.SelectedAnnotations.FirstOrDefault();
+    public bool IsFormatPainterActive => ActiveCursorTool == "FormatPainter";
+
+    public bool IsTextToolbarVisible
+    {
+        get
+        {
+            if (SelectedAnnotation is not null)
+                return AnnotationModel.IsTextBoxLike(SelectedAnnotation.Subtype);
+            return ActiveToolSubtype is not null && AnnotationModel.IsTextBoxLike(ActiveToolSubtype.Value);
+        }
+    }
+
+    public bool IsShapeToolbarVisible
+    {
+        get
+        {
+            if (SelectedAnnotation is not null)
+                return !AnnotationModel.IsTextBoxLike(SelectedAnnotation.Subtype);
+            return ActiveToolSubtype is not null && !AnnotationModel.IsTextBoxLike(ActiveToolSubtype.Value);
+        }
+    }
+
     public string StatusPageText => SelectedTab?.PageStatusText ?? "No Document";
     public string StatusZoomText => SelectedTab?.ZoomText ?? "—";
     public string StatusDimensionsText => SelectedTab?.CurrentPageDimensionsText ?? "—";
@@ -99,17 +180,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ? "No PDF loaded"
         : $"{SelectedTab.FileName}  |  {SelectedTab.FileSizeDisplay}  |  {SelectedTab.RotationText}";
 
+    public Task InitializeAsync() => ToolChest.LoadAsync();
+
     partial void OnSelectedTabChanged(DocumentTabViewModel? oldValue, DocumentTabViewModel? newValue)
     {
         if (oldValue is not null)
         {
             oldValue.PropertyChanged -= OnSelectedTabPropertyChanged;
+            oldValue.AnnotationsChanged -= OnSelectedTabAnnotationsChanged;
         }
 
         if (newValue is not null)
         {
             newValue.PropertyChanged += OnSelectedTabPropertyChanged;
+            newValue.AnnotationsChanged += OnSelectedTabAnnotationsChanged;
         }
+
+        MarkupsList.AttachDocument(newValue);
+        SearchPanel.AttachDocument(newValue);
+        SyncDynamicPropertiesFromSelection();
+        OverlayInvalidated?.Invoke();
     }
 
     private void OnSelectedTabPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -120,16 +210,133 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(StatusDocumentInfo));
     }
 
+    private void OnSelectedTabAnnotationsChanged()
+    {
+        OnPropertyChanged(nameof(SelectedAnnotation));
+        OnPropertyChanged(nameof(IsTextToolbarVisible));
+        OnPropertyChanged(nameof(IsShapeToolbarVisible));
+        UndoCommand.NotifyCanExecuteChanged();
+        RedoCommand.NotifyCanExecuteChanged();
+        SyncDynamicPropertiesFromSelection();
+        MarkupsList.RefreshFilter();
+        OverlayInvalidated?.Invoke();
+    }
+
+    public void SyncDynamicPropertiesFromSelection()
+    {
+        if (SelectedAnnotation is not null)
+        {
+            ActiveStyle = SelectedAnnotation.Model.Style.Clone();
+        }
+        OnPropertyChanged(nameof(SelectedAnnotation));
+        OnPropertyChanged(nameof(IsTextToolbarVisible));
+        OnPropertyChanged(nameof(IsShapeToolbarVisible));
+    }
+
+    public void ApplyActiveStyleToSelection()
+    {
+        if (SelectedTab is null || SelectedTab.SelectedAnnotations.Count == 0) return;
+
+        foreach (var item in SelectedTab.SelectedAnnotations)
+        {
+            if (item.IsLocked) continue;
+            var oldStyle = item.Model.Style.Clone();
+            SelectedTab.UndoRedo.Execute(new UpdateAnnotationStyleCommand(item.Model, oldStyle, ActiveStyle.Clone()));
+            item.NotifyAllChanged();
+        }
+
+        MarkupsList.RefreshFilter();
+        OverlayInvalidated?.Invoke();
+    }
+
+    private void OnToolChestPresetActivated(ToolChestPresetModel preset)
+    {
+        if (ToolChest.IsPropertiesMode && SelectedTab is not null && SelectedTab.SelectedAnnotations.Count > 0)
+        {
+            ActiveStyle = preset.Style.Clone();
+            ApplyActiveStyleToSelection();
+            StatusMessage = $"Applied preset '{preset.Name}' properties to selection.";
+            return;
+        }
+
+        ActivePreset = preset;
+        ActiveToolSubtype = preset.Subtype;
+        ActiveCursorTool = preset.Subtype.ToString();
+        ActiveStyle = preset.Style.Clone();
+        OnPropertyChanged(nameof(IsTextToolbarVisible));
+        OnPropertyChanged(nameof(IsShapeToolbarVisible));
+        StatusMessage = $"Tool Chest preset active: {preset.Name} ({preset.Subtype})";
+    }
+
+    public void HandleCanvasClickForFormatPainter(AnnotationItemViewModel target)
+    {
+        if (_formatPainterStyle is null || target.IsLocked || SelectedTab is null) return;
+        var oldStyle = target.Model.Style.Clone();
+        SelectedTab.UndoRedo.Execute(new UpdateAnnotationStyleCommand(target.Model, oldStyle, _formatPainterStyle.Clone()));
+        target.NotifyAllChanged();
+        _formatPainterStyle = null;
+        SetCursorTool("Select");
+        StatusMessage = $"Format Painter applied to {target.Subject}.";
+        OverlayInvalidated?.Invoke();
+    }
+
+    [RelayCommand]
+    private void ToggleFormatPainter()
+    {
+        if (SelectedAnnotation is null)
+        {
+            StatusMessage = "Select a markup first to copy its style with Format Painter.";
+            return;
+        }
+        _formatPainterStyle = SelectedAnnotation.Model.Style.Clone();
+        ActiveToolSubtype = null;
+        ActiveCursorTool = "FormatPainter";
+        StatusMessage = "Format Painter active — click another markup to apply style.";
+    }
+
+    [RelayCommand]
+    private void SelectAnnotationTool(AnnotationSubtype subtype)
+    {
+        ActivePreset = null;
+        ActiveToolSubtype = subtype;
+        ActiveCursorTool = subtype.ToString();
+
+        // Set sensible defaults for Highlight vs Shapes vs Text
+        if (subtype == AnnotationSubtype.Highlight)
+        {
+            ActiveStyle = new AnnotationStyle { StrokeColorHex = "#FDD835", FillColorHex = "#FDD835", Opacity = 0.45, LineWidth = 1.0 };
+        }
+        else if (subtype == AnnotationSubtype.Arrow)
+        {
+            ActiveStyle = new AnnotationStyle { StrokeColorHex = "#E53935", FillColorHex = "#00000000", Opacity = 1.0, LineWidth = 2.0, EndEnding = LineEndingKind.ClosedArrow };
+        }
+        else if (AnnotationModel.IsTextBoxLike(subtype))
+        {
+            ActiveStyle = new AnnotationStyle
+            {
+                StrokeColorHex = subtype == AnnotationSubtype.Typewriter ? "#00000000" : "#1E88E5",
+                FillColorHex = subtype == AnnotationSubtype.Note ? "#FFF59D" : (subtype == AnnotationSubtype.Typewriter ? "#00000000" : "#FFFFFF"),
+                TextColorHex = "#1B1F24",
+                FontSize = 12.0,
+                LineWidth = 1.5
+            };
+        }
+        else
+        {
+            ActiveStyle = new AnnotationStyle { StrokeColorHex = "#E53935", FillColorHex = "#00000000", Opacity = 1.0, LineWidth = 2.0 };
+        }
+
+        OnPropertyChanged(nameof(IsTextToolbarVisible));
+        OnPropertyChanged(nameof(IsShapeToolbarVisible));
+        StatusMessage = $"Markup Tool: {subtype}";
+    }
+
     [RelayCommand]
     private async Task OpenDocumentAsync()
     {
         var path = _fileDialogService.ShowOpenPdfDialog();
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return;
-        }
-
-        await OpenFilePathAsync(path);
+        if (!string.IsNullOrWhiteSpace(path))
+            await OpenFilePathAsync(path);
     }
 
     public async Task OpenFilePathAsync(string filePath)
@@ -160,7 +367,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     var tabVm = new DocumentTabViewModel(model);
                     OpenTabs.Add(tabVm);
                     SelectedTab = tabVm;
-                    StatusMessage = $"Opened '{tabVm.FileName}' ({tabVm.TotalPages} {(tabVm.TotalPages == 1 ? "page" : "pages")})";
+                    StatusMessage = $"Opened '{tabVm.FileName}' ({tabVm.TotalPages} pages, {tabVm.Annotations.Count} markups, {tabVm.Layers.Count} layers)";
                     return;
                 }
                 catch (PdfOpenException ex) when (ex.ErrorKind is PdfErrorKind.PasswordRequired or PdfErrorKind.IncorrectPassword)
@@ -187,46 +394,190 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    [RelayCommand(CanExecute = nameof(HasOpenDocument))]
+    private async Task SaveDocumentAsync()
+    {
+        if (SelectedTab is null) return;
+        await SaveToPathAsync(SelectedTab.FilePath);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasOpenDocument))]
+    private async Task SaveDocumentAsAsync()
+    {
+        if (SelectedTab is null) return;
+        var path = _saveFileDialogService.ShowSaveFileDialog(SelectedTab.FileName, "PDF Documents (*.pdf)|*.pdf", "Save PDF As");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        await SaveToPathAsync(path);
+    }
+
+    private async Task SaveToPathAsync(string targetPath)
+    {
+        if (SelectedTab is null) return;
+        try
+        {
+            StatusMessage = $"Saving '{Path.GetFileName(targetPath)}'...";
+            var annots = SelectedTab.Annotations.Select(a => a.Model).ToList();
+            var layers = SelectedTab.Layers.Select(l => l.Model).ToList();
+            await _documentService.SaveDocumentAsync(SelectedTab.FilePath, targetPath, annots, layers);
+            SelectedTab.FilePath = targetPath;
+            SelectedTab.IsModified = false;
+            StatusMessage = $"Saved '{Path.GetFileName(targetPath)}' ({annots.Count} markups, {layers.Count} layers).";
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Save failed.", ex);
+            _notifications.ShowError("Save Failed", ex.Message);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(HasOpenDocument))]
+    private async Task FlattenDocumentAsync()
+    {
+        if (SelectedTab is null) return;
+        var path = _saveFileDialogService.ShowSaveFileDialog(
+            $"{Path.GetFileNameWithoutExtension(SelectedTab.FileName)}_flattened.pdf",
+            "PDF Documents (*.pdf)|*.pdf",
+            "Export Flattened PDF");
+        if (string.IsNullOrWhiteSpace(path)) return;
+
+        try
+        {
+            var tempSrc = Path.Combine(Path.GetTempPath(), $"flat_src_{Guid.NewGuid():N}.pdf");
+            try
+            {
+                await _documentService.SaveDocumentAsync(
+                    SelectedTab.FilePath,
+                    tempSrc,
+                    [.. SelectedTab.Annotations.Select(a => a.Model)],
+                    [.. SelectedTab.Layers.Select(l => l.Model)]);
+                await _pdfEngine.FlattenDocumentAsync(tempSrc, path);
+            }
+            finally
+            {
+                if (File.Exists(tempSrc)) File.Delete(tempSrc);
+            }
+            StatusMessage = $"Flattened PDF exported to '{Path.GetFileName(path)}'.";
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Flatten failed.", ex);
+            _notifications.ShowError("Flatten Failed", ex.Message);
+        }
+    }
+
     [RelayCommand]
     private void CloseTab(DocumentTabViewModel? tab)
     {
         if (tab is null) return;
-
         var index = OpenTabs.IndexOf(tab);
         if (index < 0) return;
 
         OpenTabs.RemoveAt(index);
         if (ReferenceEquals(SelectedTab, tab))
         {
-            SelectedTab = OpenTabs.Count == 0
-                ? null
-                : OpenTabs[Math.Min(index, OpenTabs.Count - 1)];
+            SelectedTab = OpenTabs.Count == 0 ? null : OpenTabs[Math.Min(index, OpenTabs.Count - 1)];
         }
 
         tab.Dispose();
-        _log.Info($"Closed and disposed tab '{tab.FileName}'.");
-
-        StatusMessage = SelectedTab is null
-            ? "All documents closed"
-            : $"Active document: {SelectedTab.FileName}";
+        StatusMessage = SelectedTab is null ? "All documents closed" : $"Active document: {SelectedTab.FileName}";
     }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
     private void CloseActiveTab() => CloseTab(SelectedTab);
 
-    [RelayCommand(CanExecute = nameof(HasOpenDocument))]
-    private void ZoomIn()
+    private bool CanUndo() => SelectedTab?.UndoRedo.CanUndo == true;
+    private bool CanRedo() => SelectedTab?.UndoRedo.CanRedo == true;
+
+    [RelayCommand(CanExecute = nameof(CanUndo))]
+    private void Undo() => SelectedTab?.Undo();
+
+    [RelayCommand(CanExecute = nameof(CanRedo))]
+    private void Redo() => SelectedTab?.Redo();
+
+    [RelayCommand]
+    private void CopySelected()
+    {
+        if (SelectedTab is null || SelectedTab.SelectedAnnotations.Count == 0) return;
+        _clipboard = SelectedTab.SelectedAnnotations.Select(a => a.Model.Clone(newId: true)).ToList();
+        StatusMessage = $"Copied {_clipboard.Count} markup(s).";
+    }
+
+    [RelayCommand]
+    private void Paste() => PasteInternal(offset: 18);
+
+    [RelayCommand]
+    private void PasteInPlace() => PasteInternal(offset: 0);
+
+    private void PasteInternal(double offset)
+    {
+        if (SelectedTab is null || _clipboard.Count == 0) return;
+        var targetPage = SelectedTab.CurrentPage - 1;
+        foreach (var item in _clipboard)
+        {
+            var copy = item.Clone(newId: true, targetPageIndex: targetPage, offsetX: offset, offsetY: -offset);
+            SelectedTab.AddAnnotation(copy);
+        }
+        StatusMessage = $"Pasted {_clipboard.Count} markup(s).";
+    }
+
+    [RelayCommand]
+    private void DeleteSelected() => SelectedTab?.DeleteSelectedAnnotations();
+
+    [RelayCommand]
+    private void GroupSelected() => SelectedTab?.GroupSelected();
+
+    [RelayCommand]
+    private void UngroupSelected() => SelectedTab?.UngroupSelected();
+
+    [RelayCommand]
+    private void ToggleLockSelected() => SelectedTab?.ToggleLockSelected();
+
+    [RelayCommand]
+    private async Task AddSelectedToToolChestAsync()
+    {
+        if (SelectedAnnotation is null) return;
+        await ToolChest.AddMarkupAsPresetAsync(SelectedAnnotation.Model);
+        StatusMessage = $"Added '{SelectedAnnotation.Subject}' to Tool Chest.";
+    }
+
+    [RelayCommand]
+    private void CreateLayer()
     {
         if (SelectedTab is null) return;
-        SetZoom(SelectedTab.ZoomPercent * 1.25);
+        var name = _saveFileDialogService.PromptForText("New Layer", "Enter PDF layer (OCG) name:", $"Layer {SelectedTab.Layers.Count + 1}");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        SelectedTab.AddLayer(name.Trim());
+        StatusMessage = $"Created layer '{name.Trim()}'.";
+    }
+
+    [RelayCommand]
+    private void RenameLayer(LayerItemViewModel? layer)
+    {
+        if (SelectedTab is null || layer is null) return;
+        var name = _saveFileDialogService.PromptForText("Rename Layer", "Enter new layer name:", layer.Name);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        SelectedTab.RenameLayer(layer, name.Trim());
+    }
+
+    [RelayCommand]
+    private void DeleteLayer(LayerItemViewModel? layer)
+    {
+        if (SelectedTab is null || layer is null) return;
+        SelectedTab.DeleteLayer(layer);
+    }
+
+    [RelayCommand]
+    private void AssignSelectedToLayer(LayerItemViewModel? layer)
+    {
+        SelectedTab?.AssignSelectedToLayer(layer);
+        StatusMessage = layer is null ? "Cleared layer assignment." : $"Assigned selection to layer '{layer.Name}'.";
     }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
-    private void ZoomOut()
-    {
-        if (SelectedTab is null) return;
-        SetZoom(SelectedTab.ZoomPercent / 1.25);
-    }
+    private void ZoomIn() { if (SelectedTab is not null) SetZoom(SelectedTab.ZoomPercent * 1.25); }
+
+    [RelayCommand(CanExecute = nameof(HasOpenDocument))]
+    private void ZoomOut() { if (SelectedTab is not null) SetZoom(SelectedTab.ZoomPercent / 1.25); }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
     private void ResetZoom() => SetZoom(100.0);
@@ -245,14 +596,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (SelectedTab is null || ViewportSizeRequested is null) return;
         var (vw, vh) = ViewportSizeRequested.Invoke();
         if (vw <= 40 || vh <= 40) return;
-
         var page = SelectedTab.Pages[Math.Clamp(SelectedTab.CurrentPage - 1, 0, SelectedTab.Pages.Count - 1)];
         var swap = (SelectedTab.RotationDegrees % 180) != 0;
-        var wDip = (swap ? page.Info.HeightPoints : page.Info.WidthPoints) * (96.0 / 72.0);
-        var hDip = (swap ? page.Info.WidthPoints : page.Info.HeightPoints) * (96.0 / 72.0);
-
-        var scale = Math.Min((vw - 48) / wDip, (vh - 48) / hDip);
-        SetZoom(scale * 100.0);
+        var wDip = (swap ? page.Info.HeightPoints : page.Info.WidthPoints) * PdfCoordinateTransform.PointsToDip;
+        var hDip = (swap ? page.Info.WidthPoints : page.Info.HeightPoints) * PdfCoordinateTransform.PointsToDip;
+        SetZoom(Math.Min((vw - 48) / wDip, (vh - 48) / hDip) * 100.0);
     }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
@@ -261,51 +609,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (SelectedTab is null || ViewportSizeRequested is null) return;
         var (vw, _) = ViewportSizeRequested.Invoke();
         if (vw <= 40) return;
-
         var page = SelectedTab.Pages[Math.Clamp(SelectedTab.CurrentPage - 1, 0, SelectedTab.Pages.Count - 1)];
         var swap = (SelectedTab.RotationDegrees % 180) != 0;
-        var wDip = (swap ? page.Info.HeightPoints : page.Info.WidthPoints) * (96.0 / 72.0);
-
-        var scale = (vw - 48) / wDip;
-        SetZoom(scale * 100.0);
+        var wDip = (swap ? page.Info.HeightPoints : page.Info.WidthPoints) * PdfCoordinateTransform.PointsToDip;
+        SetZoom(((vw - 48) / wDip) * 100.0);
     }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
     private void FirstPage() => NavigateToPage(1);
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
-    private void PreviousPage()
-    {
-        if (SelectedTab is null) return;
-        NavigateToPage(SelectedTab.CurrentPage - 1);
-    }
+    private void PreviousPage() { if (SelectedTab is not null) NavigateToPage(SelectedTab.CurrentPage - 1); }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
-    private void NextPage()
-    {
-        if (SelectedTab is null) return;
-        NavigateToPage(SelectedTab.CurrentPage + 1);
-    }
+    private void NextPage() { if (SelectedTab is not null) NavigateToPage(SelectedTab.CurrentPage + 1); }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
-    private void LastPage()
-    {
-        if (SelectedTab is null) return;
-        NavigateToPage(SelectedTab.TotalPages);
-    }
+    private void LastPage() { if (SelectedTab is not null) NavigateToPage(SelectedTab.TotalPages); }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
     private void GoToPage(string? pageText)
     {
         if (SelectedTab is null) return;
         if (int.TryParse(pageText ?? SelectedTab.PageNumberInput, out var page))
-        {
             NavigateToPage(page);
-        }
         else
-        {
             SelectedTab.PageNumberInput = SelectedTab.CurrentPage.ToString();
-        }
     }
 
     public void NavigateToPage(int pageNumber)
@@ -329,6 +658,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void SetCursorTool(string toolName)
     {
+        ActiveToolSubtype = null;
+        ActivePreset = null;
         ActiveCursorTool = toolName;
         StatusMessage = $"Active tool: {toolName}";
     }
@@ -340,9 +671,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (match is null) return;
 
         if (IsLeftPanelVisible && ReferenceEquals(ActiveLeftPanel, match))
-        {
             IsLeftPanelVisible = false;
-        }
         else
         {
             ActiveLeftPanel = match;
@@ -362,16 +691,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ShowPlaceholderNotice(string featureName)
     {
-        StatusMessage = $"[{featureName}] is a Stage 3+ placeholder and is not implemented in Stage 2.";
+        StatusMessage = $"[{featureName}] is scheduled for Stage 4–5 and is not yet available in Milestone 2.";
         _log.Info($"Placeholder command invoked: {featureName}");
     }
 
     public void Dispose()
     {
-        foreach (var tab in OpenTabs)
-        {
-            tab.Dispose();
-        }
+        foreach (var tab in OpenTabs) tab.Dispose();
         OpenTabs.Clear();
     }
 }

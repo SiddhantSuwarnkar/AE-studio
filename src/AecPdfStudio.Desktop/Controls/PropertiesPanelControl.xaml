@@ -22,6 +22,116 @@
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="12">
             <StackPanel>
+                <!-- Selected Markup Properties -->
+                <StackPanel Margin="0,0,0,16">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedAnnotation}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+
+                    <TextBlock Text="SELECTED MARKUP"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource AccentBrush}"
+                               Margin="0,0,0,8" />
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="72" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Type:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedAnnotation.TypeDisplay}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="0,3" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Subject:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding SelectedAnnotation.Subject, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="4,2" Margin="0,2" />
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Author:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding SelectedAnnotation.Author, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="4,2" Margin="0,2" />
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Status:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
+                        <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding StatusOptions}" SelectedItem="{Binding SelectedAnnotation.Status}" FontSize="11" Margin="0,2" />
+
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Layer:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
+                        <ComboBox x:Name="LayerCombo" Grid.Row="4" Grid.Column="1"
+                                  ItemsSource="{Binding SelectedTab.Layers}"
+                                  DisplayMemberPath="Name"
+                                  SelectionChanged="LayerCombo_SelectionChanged"
+                                  FontSize="11" Margin="0,2" />
+
+                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Locked:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
+                        <CheckBox Grid.Row="5" Grid.Column="1" IsChecked="{Binding SelectedAnnotation.IsLocked}" Content="Lock position &amp; style" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,4" />
+                    </Grid>
+
+                    <TextBlock Text="Comments / Text:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,3" />
+                    <TextBox Text="{Binding SelectedAnnotation.Contents, UpdateSourceTrigger=PropertyChanged}"
+                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" MaxHeight="110"
+                             VerticalScrollBarVisibility="Auto" FontSize="11" Padding="4" Margin="0,0,0,10" />
+
+                    <TextBlock Text="APPEARANCE"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               Margin="0,0,0,6" />
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="72" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Stroke:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
+                        <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding ColorPalette}" SelectedItem="{Binding ActiveStyle.StrokeColorHex}" SelectionChanged="StyleControl_Changed" FontSize="11" Margin="0,2" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Fill:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
+                        <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding ColorPalette}" SelectedItem="{Binding ActiveStyle.FillColorHex}" SelectionChanged="StyleControl_Changed" FontSize="11" Margin="0,2" />
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Width:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
+                        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding LineWidthOptions}" SelectedItem="{Binding ActiveStyle.LineWidth}" SelectionChanged="StyleControl_Changed" FontSize="11" Margin="0,2" />
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Opacity:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
+                        <Slider Grid.Row="3" Grid.Column="1" Minimum="0.1" Maximum="1.0" TickFrequency="0.1" SmallChange="0.1"
+                                Value="{Binding ActiveStyle.Opacity}" ValueChanged="OpacitySlider_ValueChanged" VerticalAlignment="Center" Margin="0,4" />
+
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Font:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
+                        <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                            <ComboBox Width="110" ItemsSource="{Binding FontFamilyOptions}" SelectedItem="{Binding ActiveStyle.FontFamily}" SelectionChanged="StyleControl_Changed" FontSize="11" Margin="0,0,4,0" />
+                            <ComboBox Width="52" ItemsSource="{Binding FontSizeOptions}" SelectedItem="{Binding ActiveStyle.FontSize}" SelectionChanged="StyleControl_Changed" FontSize="11" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Button Content="Save to Tool Chest (My Tools)"
+                            Style="{StaticResource CompactToolbarButtonStyle}"
+                            Command="{Binding AddSelectedToToolChestCommand}"
+                            HorizontalAlignment="Stretch"
+                            Margin="0,0,0,8" />
+
+                    <Separator Background="{StaticResource BorderSubtleBrush}" Margin="0,4,0,8" />
+                </StackPanel>
+
+                <!-- Document Information -->
                 <TextBlock Text="DOCUMENT INFORMATION"
                            FontSize="10.5"
                            FontWeight="SemiBold"
@@ -58,29 +168,12 @@
                     <TextBlock Grid.Row="4" Grid.Column="0" Text="Author:" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3" />
                     <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding SelectedTab.Author, TargetNullValue='—', FallbackValue='—'}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,3" />
 
-                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Creator:" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3" />
-                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding SelectedTab.Creator, TargetNullValue='—', FallbackValue='—'}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,3" />
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Zoom:" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3" />
+                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding SelectedTab.ZoomPercentText, FallbackValue='—'}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,3" />
 
-                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Disk:" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3" />
-                    <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding SelectedTab.FileSizeDisplay, FallbackValue='—'}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,3" />
+                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Rotation:" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3" />
+                    <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding SelectedTab.Rotation, FallbackValue='—'}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,3" />
                 </Grid>
-
-                <Border Background="{StaticResource PlaceholderBadgeBrush}"
-                        BorderBrush="#35568F"
-                        BorderThickness="1"
-                        Padding="8,6">
-                    <StackPanel>
-                        <TextBlock Text="Markup Properties (Stage 3)"
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="#82B1FF" />
-                        <TextBlock Text="Stroke, fill, opacity, line width, font, author, subject, and layer properties will appear here when markups are added in Stage 3."
-                                   TextWrapping="Wrap"
-                                   Margin="0,4,0,0"
-                                   FontSize="11"
-                                   Foreground="{StaticResource TextSecondaryBrush}" />
-                    </StackPanel>
-                </Border>
             </StackPanel>
         </ScrollViewer>
     </Grid>

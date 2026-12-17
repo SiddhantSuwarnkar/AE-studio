@@ -9,3 +9,4 @@ C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\AecPdfStudi
 C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\refint\AecPdfStudio.Core.dll
 C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\AecPdfStudio.Core.pdb
 C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\ref\AecPdfStudio.Core.dll
+C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\AecPdfStudio.Core.csproj.AssemblyReference.cache

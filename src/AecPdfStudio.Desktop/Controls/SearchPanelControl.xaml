@@ -1,0 +1,55 @@
+<UserControl x:Class="AecPdfStudio.Desktop.Controls.SearchPanelControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource PanelSurfaceBrush}">
+    <Grid Margin="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox Grid.Column="0"
+                     Text="{Binding SearchPanel.Query, UpdateSourceTrigger=PropertyChanged}"
+                     Background="{StaticResource AppChromeBrush}"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     BorderBrush="{StaticResource BorderSubtleBrush}"
+                     Padding="6,4">
+                <TextBox.InputBindings>
+                    <KeyBinding Key="Enter" Command="{Binding SearchPanel.SearchCommand}" />
+                </TextBox.InputBindings>
+            </TextBox>
+            <Button Grid.Column="1" Content="Find" Margin="6,0,0,0" Padding="10,4"
+                    Background="{StaticResource AccentBlueBrush}" Foreground="White" BorderThickness="0"
+                    Command="{Binding SearchPanel.SearchCommand}" />
+        </Grid>
+
+        <CheckBox Grid.Row="1" Content="Match Case" IsChecked="{Binding SearchPanel.MatchCase}"
+                  Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,6" />
+
+        <TextBlock Grid.Row="2" Text="{Binding SearchPanel.SummaryText}"
+                   Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,2,0,6" />
+
+        <ListBox Grid.Row="3"
+                 ItemsSource="{Binding SearchPanel.Results}"
+                 Background="Transparent"
+                 BorderThickness="0"
+                 Foreground="{StaticResource TextPrimaryBrush}"
+                 SelectionChanged="OnResultSelectionChanged">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="2,4">
+                        <TextBlock Text="{Binding PageNumber, StringFormat='Page {0}'}" FontWeight="SemiBold" FontSize="11" Foreground="#82B1FF" />
+                        <TextBlock Text="{Binding Snippet}" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource TextPrimaryBrush}" />
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </Grid>
+</UserControl>

@@ -130,6 +130,73 @@ public sealed class PdfiumEngineService : IPdfEngineService
         return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
+    public Task FlattenDocumentAsync(
+        string sourcePath,
+        string targetPath,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var docHandle = PdfiumNative.FPDF_LoadDocument(sourcePath, null);
+            if (docHandle == IntPtr.Zero)
+                throw MapPdfiumError(PdfiumNative.FPDF_GetLastError(), sourcePath, false);
+
+            var tempPath = Path.Combine(
+                Path.GetDirectoryName(targetPath) ?? Path.GetTempPath(),
+                $".tmp_flat_{Guid.NewGuid():N}.pdf");
+
+            try
+            {
+                var count = PdfiumNative.FPDF_GetPageCount(docHandle);
+                for (var i = 0; i < count; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var page = PdfiumNative.FPDF_LoadPage(docHandle, i);
+                    if (page == IntPtr.Zero) continue;
+                    try
+                    {
+                        PdfiumNative.FPDFPage_Flatten(page, 0); // FLAT_NORMALDISPLAY
+                    }
+                    finally
+                    {
+                        PdfiumNative.FPDF_ClosePage(page);
+                    }
+                }
+
+                using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    PdfiumNative.WriteBlockDelegate writer = (_, pData, size) =>
+                    {
+                        var buf = new byte[size];
+                        Marshal.Copy(pData, buf, 0, (int)size);
+                        fs.Write(buf, 0, (int)size);
+                        return 1;
+                    };
+                    var fileWrite = new PdfiumNative.FPDF_FILEWRITE
+                    {
+                        version = 1,
+                        WriteBlock = Marshal.GetFunctionPointerForDelegate(writer)
+                    };
+                    PdfiumNative.FPDF_SaveAsCopy(docHandle, ref fileWrite, 0);
+                    GC.KeepAlive(writer);
+                }
+
+                File.Move(tempPath, targetPath, overwrite: true);
+            }
+            catch
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+                throw;
+            }
+            finally
+            {
+                PdfiumNative.FPDF_CloseDocument(docHandle);
+            }
+        }, cancellationToken);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -183,7 +250,8 @@ public sealed class PdfiumEngineService : IPdfEngineService
             int widthPx,
             int heightPx,
             int rotationSteps,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool renderAnnotations = false)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposedFlag) != 0, this);
             if (pageIndex < 0 || pageIndex >= PageCount)
@@ -194,6 +262,7 @@ public sealed class PdfiumEngineService : IPdfEngineService
             widthPx = Math.Clamp(widthPx, 1, 8192);
             heightPx = Math.Clamp(heightPx, 1, 8192);
             var normalizedRotation = ((rotationSteps % 4) + 4) % 4;
+            var flags = PdfiumNative.FPDF_LCD_TEXT | (renderAnnotations ? PdfiumNative.FPDF_ANNOT : 0);
 
             await _renderGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
@@ -241,7 +310,7 @@ public sealed class PdfiumEngineService : IPdfEngineService
                                     widthPx,
                                     heightPx,
                                     normalizedRotation,
-                                    PdfiumNative.FPDF_ANNOT | PdfiumNative.FPDF_LCD_TEXT);
+                                    flags);
                             }
                             finally
                             {
@@ -259,6 +328,99 @@ public sealed class PdfiumEngineService : IPdfEngineService
                     {
                         PdfiumNative.FPDF_ClosePage(pageHandle);
                     }
+                }, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _renderGate.Release();
+            }
+        }
+
+        public async Task<IReadOnlyList<TextSearchResult>> SearchTextAsync(
+            string query,
+            bool matchCase,
+            CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposedFlag) != 0, this);
+            if (string.IsNullOrWhiteSpace(query)) return [];
+
+            await _renderGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return await Task.Run<IReadOnlyList<TextSearchResult>>(() =>
+                {
+                    var results = new List<TextSearchResult>();
+                    uint findFlags = matchCase ? 1u : 0u;
+
+                    for (var p = 0; p < PageCount; p++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var page = PdfiumNative.FPDF_LoadPage(_docHandle, p);
+                        if (page == IntPtr.Zero) continue;
+
+                        try
+                        {
+                            var textPage = PdfiumNative.FPDFText_LoadPage(page);
+                            if (textPage == IntPtr.Zero) continue;
+
+                            try
+                            {
+                                var findHandle = PdfiumNative.FPDFText_FindStart(textPage, query, findFlags, 0);
+                                if (findHandle == IntPtr.Zero) continue;
+
+                                try
+                                {
+                                    var totalChars = PdfiumNative.FPDFText_CountChars(textPage);
+                                    while (PdfiumNative.FPDFText_FindNext(findHandle))
+                                    {
+                                        var idx = PdfiumNative.FPDFText_GetSchResultIndex(findHandle);
+                                        var cnt = PdfiumNative.FPDFText_GetSchCount(findHandle);
+                                        if (cnt <= 0) continue;
+
+                                        double minL = double.MaxValue, minB = double.MaxValue, maxR = double.MinValue, maxT = double.MinValue;
+                                        for (var c = idx; c < idx + cnt; c++)
+                                        {
+                                            if (PdfiumNative.FPDFText_GetCharBox(textPage, c, out var l, out var r, out var b, out var t) != 0)
+                                            {
+                                                minL = Math.Min(minL, l);
+                                                minB = Math.Min(minB, b);
+                                                maxR = Math.Max(maxR, r);
+                                                maxT = Math.Max(maxT, t);
+                                            }
+                                        }
+
+                                        var snipStart = Math.Max(0, idx - 15);
+                                        var snipLen = Math.Min(totalChars - snipStart, cnt + 30);
+                                        var buf = new ushort[snipLen + 1];
+                                        var read = PdfiumNative.FPDFText_GetText(textPage, snipStart, snipLen, buf);
+                                        var snippet = new string(buf.Take(Math.Max(0, read - 1)).Select(u => (char)u).ToArray())
+                                            .Replace('\r', ' ').Replace('\n', ' ').Trim();
+
+                                        var rect = minL < maxR
+                                            ? new PdfRect(minL, minB, maxR - minL, maxT - minB)
+                                            : new PdfRect(0, 0, 0, 0);
+
+                                        results.Add(new TextSearchResult(p, p + 1, snippet, rect));
+                                    }
+                                }
+                                finally
+                                {
+                                    PdfiumNative.FPDFText_FindClose(findHandle);
+                                }
+                            }
+                            finally
+                            {
+                                PdfiumNative.FPDFText_ClosePage(textPage);
+                            }
+                        }
+                        finally
+                        {
+                            PdfiumNative.FPDF_ClosePage(page);
+                        }
+                    }
+
+                    return results;
                 }, cancellationToken).ConfigureAwait(false);
             }
             finally

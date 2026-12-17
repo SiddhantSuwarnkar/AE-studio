@@ -15,3 +15,10 @@ public interface IUserNotificationService
 {
     void ShowError(string title, string message);
 }
+
+public interface ISaveFileDialogService
+{
+    string? ShowSaveFileDialog(string defaultFileName, string filter, string title);
+    string? ShowOpenImageDialog();
+    string? PromptForText(string title, string prompt, string defaultValue = "");
+}

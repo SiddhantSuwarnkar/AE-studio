@@ -4,8 +4,8 @@
         xmlns:models="clr-namespace:AecPdfStudio.Core.Models;assembly=AecPdfStudio.Core"
         xmlns:controls="clr-namespace:AecPdfStudio.Desktop.Controls"
         Title="AEC PDF Studio"
-        Width="1400"
-        Height="880"
+        Width="1480"
+        Height="900"
         MinWidth="960"
         MinHeight="600"
         WindowStartupLocation="CenterScreen"
@@ -14,8 +14,19 @@
 
     <Window.InputBindings>
         <KeyBinding Key="O" Modifiers="Control" Command="{Binding OpenDocumentCommand}" />
+        <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveDocumentCommand}" />
+        <KeyBinding Key="S" Modifiers="Control+Shift" Command="{Binding SaveDocumentAsCommand}" />
         <KeyBinding Key="W" Modifiers="Control" Command="{Binding CloseActiveTabCommand}" />
         <KeyBinding Key="F4" Modifiers="Control" Command="{Binding CloseActiveTabCommand}" />
+        <KeyBinding Key="Z" Modifiers="Control" Command="{Binding UndoCommand}" />
+        <KeyBinding Key="Y" Modifiers="Control" Command="{Binding RedoCommand}" />
+        <KeyBinding Key="C" Modifiers="Control" Command="{Binding CopySelectedCommand}" />
+        <KeyBinding Key="V" Modifiers="Control" Command="{Binding PasteCommand}" />
+        <KeyBinding Key="V" Modifiers="Control+Shift" Command="{Binding PasteInPlaceCommand}" />
+        <KeyBinding Key="Delete" Command="{Binding DeleteSelectedCommand}" />
+        <KeyBinding Key="G" Modifiers="Control" Command="{Binding GroupSelectedCommand}" />
+        <KeyBinding Key="G" Modifiers="Control+Shift" Command="{Binding UngroupSelectedCommand}" />
+        <KeyBinding Key="F" Modifiers="Control" Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Search}" />
         <KeyBinding Key="OemPlus" Modifiers="Control" Command="{Binding ZoomInCommand}" />
         <KeyBinding Key="Add" Modifiers="Control" Command="{Binding ZoomInCommand}" />
         <KeyBinding Key="OemMinus" Modifiers="Control" Command="{Binding ZoomOutCommand}" />
@@ -38,20 +49,31 @@
               Padding="4,2">
             <MenuItem Header="_File">
                 <MenuItem Header="_Open..." InputGestureText="Ctrl+O" Command="{Binding OpenDocumentCommand}" />
+                <MenuItem Header="_Save" InputGestureText="Ctrl+S" Command="{Binding SaveDocumentCommand}" />
+                <MenuItem Header="Save _As..." InputGestureText="Ctrl+Shift+S" Command="{Binding SaveDocumentAsCommand}" />
                 <MenuItem Header="_Close Tab" InputGestureText="Ctrl+W" Command="{Binding CloseActiveTabCommand}" />
                 <Separator />
-                <MenuItem Header="Save (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="File > Save" />
-                <MenuItem Header="Save As... (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="File > Save As" />
-                <MenuItem Header="Print... (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="File > Print" />
+                <MenuItem Header="Print... (Planned)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="File > Print" />
                 <Separator />
                 <MenuItem Header="E_xit" Click="OnExitClick" />
             </MenuItem>
             <MenuItem Header="_Edit">
-                <MenuItem Header="Undo (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Edit > Undo" />
-                <MenuItem Header="Redo (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Edit > Redo" />
+                <MenuItem Header="_Undo" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}" />
+                <MenuItem Header="_Redo" InputGestureText="Ctrl+Y" Command="{Binding RedoCommand}" />
+                <Separator />
+                <MenuItem Header="_Copy" InputGestureText="Ctrl+C" Command="{Binding CopySelectedCommand}" />
+                <MenuItem Header="_Paste" InputGestureText="Ctrl+V" Command="{Binding PasteCommand}" />
+                <MenuItem Header="Paste in _Place" InputGestureText="Ctrl+Shift+V" Command="{Binding PasteInPlaceCommand}" />
+                <MenuItem Header="_Delete" InputGestureText="Del" Command="{Binding DeleteSelectedCommand}" />
+                <Separator />
+                <MenuItem Header="_Group" InputGestureText="Ctrl+G" Command="{Binding GroupSelectedCommand}" />
+                <MenuItem Header="U_ngroup" InputGestureText="Ctrl+Shift+G" Command="{Binding UngroupSelectedCommand}" />
+                <MenuItem Header="_Lock / Unlock" Command="{Binding ToggleLockSelectedCommand}" />
+                <MenuItem Header="Format Painter" Command="{Binding ToggleFormatPainterCommand}" />
                 <Separator />
                 <MenuItem Header="Select" Command="{Binding SetCursorToolCommand}" CommandParameter="Select" />
                 <MenuItem Header="Pan (Hand)" Command="{Binding SetCursorToolCommand}" CommandParameter="Pan" />
+                <MenuItem Header="Search Text..." InputGestureText="Ctrl+F" Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Search}" />
             </MenuItem>
             <MenuItem Header="_View">
                 <MenuItem Header="Zoom _In" InputGestureText="Ctrl++" Command="{Binding ZoomInCommand}" />
@@ -68,20 +90,51 @@
             </MenuItem>
             <MenuItem Header="_Document">
                 <MenuItem Header="Document Properties" Command="{Binding ToggleRightPanelCommand}" />
+                <MenuItem Header="Flatten All Markups..." Command="{Binding FlattenDocumentCommand}" />
+                <Separator />
                 <MenuItem Header="Compare Documents (Stage 5)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Document > Compare" />
                 <MenuItem Header="OCR (Stage 5)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Document > OCR" />
             </MenuItem>
             <MenuItem Header="_Tools">
-                <MenuItem Header="Markups (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Tools > Markup" />
+                <MenuItem Header="Text &amp; Notes">
+                    <MenuItem Header="Text Box" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.TextBox}" />
+                    <MenuItem Header="Typewriter" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Typewriter}" />
+                    <MenuItem Header="Note" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Note}" />
+                    <MenuItem Header="Callout" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Callout}" />
+                </MenuItem>
+                <MenuItem Header="Text Review &amp; Ink">
+                    <MenuItem Header="Highlight" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Highlight}" />
+                    <MenuItem Header="Underline" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Underline}" />
+                    <MenuItem Header="Strikeout" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Strikeout}" />
+                    <MenuItem Header="Squiggly" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Squiggly}" />
+                    <MenuItem Header="Pen / Ink" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Pen}" />
+                    <MenuItem Header="Eraser" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Eraser}" />
+                </MenuItem>
+                <MenuItem Header="Shapes &amp; Stamps">
+                    <MenuItem Header="Line" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Line}" />
+                    <MenuItem Header="Arrow" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Arrow}" />
+                    <MenuItem Header="Arc" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Arc}" />
+                    <MenuItem Header="Polyline" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Polyline}" />
+                    <MenuItem Header="Rectangle" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Rectangle}" />
+                    <MenuItem Header="Ellipse" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Ellipse}" />
+                    <MenuItem Header="Polygon" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Polygon}" />
+                    <MenuItem Header="Cloud" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Cloud}" />
+                    <MenuItem Header="Cloud+" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.CloudPlus}" />
+                    <MenuItem Header="Stamp" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Stamp}" />
+                    <MenuItem Header="Image" Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Image}" />
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="Format Painter" Command="{Binding ToggleFormatPainterCommand}" />
                 <MenuItem Header="Measure &amp; Scale (Stage 4)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Tools > Measure" />
                 <MenuItem Header="Forms (Stage 5)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Tools > Form" />
             </MenuItem>
             <MenuItem Header="_Window">
                 <MenuItem Header="Thumbnails" Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Thumbnails}" />
-                <MenuItem Header="Bookmarks" Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Bookmarks}" />
+                <MenuItem Header="Bookmarks (Planned)" Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Bookmarks}" />
                 <MenuItem Header="Tool Chest" Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.ToolChest}" />
-                <MenuItem Header="Layers" Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Layers}" />
-                <MenuItem Header="Measurements" Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Measurements}" />
+                <MenuItem Header="Layers (OCG)" Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Layers}" />
+                <MenuItem Header="Search" InputGestureText="Ctrl+F" Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Search}" />
+                <MenuItem Header="Measurements (Stage 4)" Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Measurements}" />
                 <Separator />
                 <MenuItem Header="Toggle Left Panels" Command="{Binding ToggleLeftPanelCommand}" />
                 <MenuItem Header="Toggle Properties Panel" Command="{Binding ToggleRightPanelCommand}" />
@@ -93,7 +146,7 @@
             </MenuItem>
         </Menu>
 
-        <!-- 2. Compact Engineering Toolbar with Segoe Fluent Icons -->
+        <!-- 2. Compact Engineering Toolbar -->
         <Border DockPanel.Dock="Top"
                 Background="{StaticResource PanelHeaderBrush}"
                 BorderBrush="{StaticResource BorderSubtleBrush}"
@@ -106,11 +159,25 @@
                         <TextBlock Text="Open" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
+                <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding SaveDocumentCommand}" ToolTip="Save PDF with Annotations &amp; Layers (Ctrl+S)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74E;" VerticalAlignment="Center" Margin="0,0,5,0" />
+                        <TextBlock Text="Save" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
                 <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding CloseActiveTabCommand}" ToolTip="Close Active Tab (Ctrl+W)">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" VerticalAlignment="Center" Margin="0,0,5,0" />
                         <TextBlock Text="Close" VerticalAlignment="Center" />
                     </StackPanel>
+                </Button>
+                <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Background="{StaticResource BorderSubtleBrush}" Margin="6,4" />
+
+                <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding UndoCommand}" ToolTip="Undo (Ctrl+Z)">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
+                </Button>
+                <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding RedoCommand}" ToolTip="Redo (Ctrl+Y)">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A6;" />
                 </Button>
                 <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Background="{StaticResource BorderSubtleBrush}" Margin="6,4" />
 
@@ -124,6 +191,12 @@
                     <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7C9;" VerticalAlignment="Center" Margin="0,0,5,0" />
                         <TextBlock Text="Pan" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ToggleFormatPainterCommand}" ToolTip="Format Painter (Copy style to next clicked markup)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" VerticalAlignment="Center" Margin="0,0,5,0" />
+                        <TextBlock Text="Format" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
                 <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Background="{StaticResource BorderSubtleBrush}" Margin="6,4" />
@@ -143,8 +216,59 @@
                 </Button>
                 <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Background="{StaticResource BorderSubtleBrush}" Margin="6,4" />
 
-                <Button Content="[Markup: Stage 3]" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Markup Tools" />
+                <Button Content="Group" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding GroupSelectedCommand}" ToolTip="Group Selected Markups (Ctrl+G)" />
+                <Button Content="Ungroup" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding UngroupSelectedCommand}" ToolTip="Ungroup Selected Markups (Ctrl+Shift+G)" />
+                <Button Content="Lock" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ToggleLockSelectedCommand}" ToolTip="Lock / Unlock Selected Markups" />
+                <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Background="{StaticResource BorderSubtleBrush}" Margin="6,4" />
                 <Button Content="[Measure: Stage 4]" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Measurement Tools" />
+            </WrapPanel>
+        </Border>
+
+        <!-- 2b. Dynamic Properties Toolbar (switches between Text & Shape/Line controls) -->
+        <Border DockPanel.Dock="Top"
+                Background="{StaticResource PanelSurfaceBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="8,3"
+                MinHeight="30">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Background="{StaticResource AppChromeBrush}" CornerRadius="2" Padding="6,2" Margin="0,0,10,0">
+                    <TextBlock Text="{Binding ActiveCursorTool, StringFormat='Active: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" />
+                </Border>
+
+                <!-- Text Controls -->
+                <StackPanel Orientation="Horizontal" Visibility="{Binding IsTextToolbarVisible, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="Font:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                    <ComboBox Width="110" Height="22" FontSize="11" ItemsSource="{Binding FontFamilyOptions}" SelectedItem="{Binding ActiveStyle.FontFamily}" SelectionChanged="DynamicStyle_SelectionChanged" Margin="0,0,6,0" />
+                    <ComboBox Width="52" Height="22" FontSize="11" ItemsSource="{Binding FontSizeOptions}" SelectedItem="{Binding ActiveStyle.FontSize}" SelectionChanged="DynamicStyle_SelectionChanged" Margin="0,0,6,0" />
+                    <ToggleButton Content="B" FontWeight="Bold" Width="24" Height="22" IsChecked="{Binding ActiveStyle.IsBold}" Click="DynamicStyle_Click" Margin="0,0,2,0" ToolTip="Bold" />
+                    <ToggleButton Content="I" FontStyle="Italic" Width="24" Height="22" IsChecked="{Binding ActiveStyle.IsItalic}" Click="DynamicStyle_Click" Margin="0,0,2,0" ToolTip="Italic" />
+                    <ToggleButton Content="U" Width="24" Height="22" IsChecked="{Binding ActiveStyle.IsUnderline}" Click="DynamicStyle_Click" Margin="0,0,8,0" ToolTip="Underline" />
+                    <TextBlock Text="Text:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                    <ComboBox Width="86" Height="22" FontSize="11" ItemsSource="{Binding ColorPalette}" SelectedItem="{Binding ActiveStyle.TextColorHex}" SelectionChanged="DynamicStyle_SelectionChanged" Margin="0,0,8,0" />
+                </StackPanel>
+
+                <!-- Shape / Line / Color Controls -->
+                <StackPanel Orientation="Horizontal" Visibility="{Binding IsShapeToolbarVisible, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="Stroke:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                    <ComboBox Width="86" Height="22" FontSize="11" ItemsSource="{Binding ColorPalette}" SelectedItem="{Binding ActiveStyle.StrokeColorHex}" SelectionChanged="DynamicStyle_SelectionChanged" Margin="0,0,8,0" />
+
+                    <TextBlock Text="Fill:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                    <ComboBox Width="86" Height="22" FontSize="11" ItemsSource="{Binding ColorPalette}" SelectedItem="{Binding ActiveStyle.FillColorHex}" SelectionChanged="DynamicStyle_SelectionChanged" Margin="0,0,8,0" />
+
+                    <TextBlock Text="Width:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                    <ComboBox Width="52" Height="22" FontSize="11" ItemsSource="{Binding LineWidthOptions}" SelectedItem="{Binding ActiveStyle.LineWidth}" SelectionChanged="DynamicStyle_SelectionChanged" Margin="0,0,8,0" />
+
+                    <TextBlock Text="Style:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                    <ComboBox Width="76" Height="22" FontSize="11" ItemsSource="{Binding LineStyleOptions}" SelectedItem="{Binding ActiveStyle.LineStyle}" SelectionChanged="DynamicStyle_SelectionChanged" Margin="0,0,8,0" />
+
+                    <TextBlock Text="End:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                    <ComboBox Width="92" Height="22" FontSize="11" ItemsSource="{Binding LineEndingOptions}" SelectedItem="{Binding ActiveStyle.EndEnding}" SelectionChanged="DynamicStyle_SelectionChanged" Margin="0,0,8,0" />
+
+                    <TextBlock Text="Opacity:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                    <Slider Width="76" Minimum="0.1" Maximum="1.0" TickFrequency="0.1" SmallChange="0.1"
+                            Value="{Binding ActiveStyle.Opacity}" ValueChanged="DynamicOpacity_ValueChanged" VerticalAlignment="Center" />
+                </StackPanel>
             </WrapPanel>
         </Border>
 
@@ -174,7 +298,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="165" MinHeight="0" />
+                <RowDefinition Height="180" MinHeight="0" />
             </Grid.RowDefinitions>
 
             <Grid Grid.Row="0">
@@ -183,8 +307,9 @@
                     <ColumnDefinition Width="230" MinWidth="0" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" MinWidth="340" />
+                    <ColumnDefinition Width="36" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="240" MinWidth="0" />
+                    <ColumnDefinition Width="250" MinWidth="0" />
                 </Grid.ColumnDefinitions>
 
                 <!-- Left Vertical Panel Rail (Segoe Fluent Icons) -->
@@ -196,12 +321,14 @@
                         <StackPanel DockPanel.Dock="Top" Margin="0,4">
                             <Button Content="&#xE8A5;" ToolTip="Thumbnails" Style="{StaticResource PanelRailButtonStyle}"
                                     Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Thumbnails}" />
-                            <Button Content="&#xE82D;" ToolTip="Bookmarks (Stage 3)" Style="{StaticResource PanelRailButtonStyle}"
+                            <Button Content="&#xE82D;" ToolTip="Bookmarks (Planned)" Style="{StaticResource PanelRailButtonStyle}"
                                     Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Bookmarks}" />
-                            <Button Content="&#xEA86;" ToolTip="Tool Chest (Stage 3)" Style="{StaticResource PanelRailButtonStyle}"
+                            <Button Content="&#xEA86;" ToolTip="Tool Chest" Style="{StaticResource PanelRailButtonStyle}"
                                     Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.ToolChest}" />
-                            <Button Content="&#xE81E;" ToolTip="Layers (Stage 3)" Style="{StaticResource PanelRailButtonStyle}"
+                            <Button Content="&#xE81E;" ToolTip="Layers (OCG)" Style="{StaticResource PanelRailButtonStyle}"
                                     Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Layers}" />
+                            <Button Content="&#xE721;" ToolTip="Search Text (Ctrl+F)" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Search}" />
                             <Button Content="&#xECC6;" ToolTip="Measurements (Stage 4)" Style="{StaticResource PanelRailButtonStyle}"
                                     Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Measurements}" />
                         </StackPanel>
@@ -300,7 +427,64 @@
                     <controls:WorkspaceCanvasControl Grid.Row="1" />
                 </Grid>
 
-                <GridSplitter Grid.Column="4"
+                <!-- Right-Side Vertical Text & Shapes Toolbars -->
+                <Border Grid.Column="4"
+                        Background="{StaticResource AppChromeBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1,0,0,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="0,4">
+                            <TextBlock Text="TEXT" FontSize="8.5" HorizontalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+                            <Button Content="&#xE8D2;" ToolTip="Text Box" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.TextBox}" />
+                            <Button Content="&#xE765;" ToolTip="Typewriter" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Typewriter}" />
+                            <Button Content="&#xE70B;" ToolTip="Note" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Note}" />
+                            <Button Content="&#xE90A;" ToolTip="Callout" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Callout}" />
+                            <Button Content="&#xE7E6;" ToolTip="Highlight" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Highlight}" />
+                            <Button Content="&#xE8DC;" ToolTip="Underline" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Underline}" />
+                            <Button Content="&#xEDE0;" ToolTip="Strikeout" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Strikeout}" />
+                            <Button Content="&#xE777;" ToolTip="Squiggly" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Squiggly}" />
+
+                            <Separator Background="{StaticResource BorderSubtleBrush}" Margin="4,4" />
+                            <TextBlock Text="DRAW" FontSize="8.5" HorizontalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+                            <Button Content="&#xE70F;" ToolTip="Pen / Ink" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Pen}" />
+                            <Button Content="&#xE75C;" ToolTip="Eraser" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Eraser}" />
+                            <Button Content="&#xE932;" ToolTip="Line" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Line}" />
+                            <Button Content="&#xE72A;" ToolTip="Arrow" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Arrow}" />
+                            <Button Content="&#xE81C;" ToolTip="Arc" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Arc}" />
+                            <Button Content="&#xE944;" ToolTip="Polyline" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Polyline}" />
+                            <Button Content="&#xE739;" ToolTip="Rectangle" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Rectangle}" />
+                            <Button Content="&#xEA3A;" ToolTip="Ellipse" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Ellipse}" />
+                            <Button Content="&#xE80A;" ToolTip="Polygon" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Polygon}" />
+                            <Button Content="&#xE753;" ToolTip="Cloud" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Cloud}" />
+                            <Button Content="&#xE9CE;" ToolTip="Cloud+" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.CloudPlus}" />
+                            <Button Content="&#xE8D4;" ToolTip="Stamp" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Stamp}" />
+                            <Button Content="&#xE8B9;" ToolTip="Image Markup" Style="{StaticResource PanelRailButtonStyle}"
+                                    Command="{Binding SelectAnnotationToolCommand}" CommandParameter="{x:Static models:AnnotationSubtype.Image}" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+
+                <GridSplitter Grid.Column="5"
                               Width="4"
                               HorizontalAlignment="Center"
                               VerticalAlignment="Stretch"
@@ -308,7 +492,7 @@
                               Visibility="{Binding IsRightPanelVisible, Converter={StaticResource BoolToVis}}" />
 
                 <!-- Right Docked Properties Panel -->
-                <Border Grid.Column="5"
+                <Border Grid.Column="6"
                         BorderBrush="{StaticResource BorderSubtleBrush}"
                         BorderThickness="1,0,0,0"
                         Visibility="{Binding IsRightPanelVisible, Converter={StaticResource BoolToVis}}">
@@ -324,7 +508,7 @@
                           Visibility="{Binding IsBottomPanelVisible, Converter={StaticResource BoolToVis}}" />
 
             <controls:BottomMarkupsPanelControl Grid.Row="2"
-                                                DataContext="{Binding MarkupsListPanel}"
+                                                DataContext="{Binding MarkupsList}"
                                                 Visibility="{Binding DataContext.IsBottomPanelVisible, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
         </Grid>
     </DockPanel>

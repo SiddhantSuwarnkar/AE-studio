@@ -10,6 +10,7 @@ public enum WorkspacePanelKind
     ToolChest,
     Layers,
     Measurements,
+    Search,
     Properties,
     MarkupsList
 }

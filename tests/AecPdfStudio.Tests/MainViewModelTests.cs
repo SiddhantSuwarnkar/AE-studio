@@ -14,29 +14,34 @@ public sealed class MainViewModelTests
         int pageCount = 3)
     {
         var docService = new StubDocumentService(pageCount, requirePassword);
+        var pdfEngine = new StubPdfEngineService();
+        var persistence = new StubPersistenceService();
+        var toolChest = new StubToolChestService();
         var dialogService = new StubFileDialogService(dialogPath);
+        var saveDialogService = new StubSaveFileDialogService();
         var pwdService = new StubPasswordPromptService(promptPassword);
         var notifyService = new StubNotificationService();
         var logService = new StubLogService();
-        return new MainViewModel(docService, dialogService, pwdService, notifyService, logService);
+        return new MainViewModel(docService, pdfEngine, persistence, toolChest, dialogService, saveDialogService, pwdService, notifyService, logService);
     }
 
     [Fact]
-    public void Constructor_InitializesAllSevenRequiredPanels()
+    public void Constructor_InitializesAllRequiredPanels()
     {
         using var vm = CreateSut();
 
-        vm.LeftPanels.Count.ShouldBe(5);
+        vm.LeftPanels.Count.ShouldBe(6);
         vm.LeftPanels.Select(p => p.Kind).ShouldBe(
         [
             WorkspacePanelKind.Thumbnails,
             WorkspacePanelKind.Bookmarks,
             WorkspacePanelKind.ToolChest,
             WorkspacePanelKind.Layers,
-            WorkspacePanelKind.Measurements
+            WorkspacePanelKind.Measurements,
+            WorkspacePanelKind.Search
         ]);
         vm.PropertiesPanel.Kind.ShouldBe(WorkspacePanelKind.Properties);
-        vm.MarkupsListPanel.Kind.ShouldBe(WorkspacePanelKind.MarkupsList);
+        vm.MarkupsList.ShouldNotBeNull();
     }
 
     [Fact]
@@ -148,6 +153,48 @@ public sealed class MainViewModelTests
                 Pages = pages
             });
         }
+
+        public Task SaveDocumentAsync(string sourcePath, string targetPath, IReadOnlyList<AnnotationModel> annotations, IReadOnlyList<PdfLayerModel> layers, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+    }
+
+    private sealed class StubPdfEngineService : IPdfEngineService
+    {
+        public Task<IPdfDocumentSession> OpenDocumentAsync(string filePath, string? password = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+        public Task FlattenDocumentAsync(string sourcePath, string targetPath, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
+    private sealed class StubPersistenceService : IPdfPersistenceService
+    {
+        public Task<PdfLoadedReviewData> LoadReviewDataAsync(string filePath, string? password = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(new PdfLoadedReviewData([], []));
+        public Task SaveReviewDataAsync(string sourcePath, string targetPath, IReadOnlyList<AnnotationModel> annotations, IReadOnlyList<PdfLayerModel> layers, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+        public Task ExportMarkupsCsvAsync(string csvPath, IReadOnlyList<AnnotationModel> annotations, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+        public Task ExportMarkupSummaryPdfAsync(string pdfPath, string documentName, IReadOnlyList<AnnotationModel> annotations, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+    }
+
+    private sealed class StubToolChestService : IToolChestService
+    {
+        public Task<IReadOnlyList<ToolSetModel>> LoadToolSetsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ToolSetModel>>([]);
+        public Task<ToolSetModel> CreateToolSetAsync(string name, string category = "Custom", CancellationToken ct = default) => Task.FromResult(new ToolSetModel { Name = name, Category = category });
+        public Task RenameToolSetAsync(string toolSetId, string newName, CancellationToken ct = default) => Task.CompletedTask;
+        public Task DeleteToolSetAsync(string toolSetId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<ToolChestPresetModel> AddPresetAsync(ToolChestPresetModel preset, CancellationToken ct = default) => Task.FromResult(preset);
+        public Task UpdatePresetAsync(ToolChestPresetModel preset, CancellationToken ct = default) => Task.CompletedTask;
+        public Task DeletePresetAsync(string presetId, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private sealed class StubSaveFileDialogService : ISaveFileDialogService
+    {
+        public string? ShowSaveFileDialog(string defaultFileName, string filter, string title) => null;
+        public string? ShowOpenImageDialog() => null;
+        public string? PromptForText(string title, string prompt, string defaultText = "") => null;
     }
 
     private sealed class StubFileDialogService(string? path) : IFileDialogService

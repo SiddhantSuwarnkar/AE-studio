@@ -1,0 +1,34 @@
+<Window x:Class="AecPdfStudio.Desktop.Services.TextInputDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="380"
+        Height="165"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="{StaticResource PanelSurfaceBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock x:Name="PromptLabel" Grid.Row="0" FontSize="12" Margin="0,0,0,8" TextWrapping="Wrap" />
+        <TextBox x:Name="InputBox"
+                 Grid.Row="1"
+                 Padding="6,5"
+                 Background="{StaticResource AppChromeBrush}"
+                 Foreground="{StaticResource TextPrimaryBrush}"
+                 BorderBrush="{StaticResource BorderSubtleBrush}" />
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="Cancel" IsCancel="True" Width="76" Padding="8,5" Margin="0,0,8,0"
+                    Background="{StaticResource PanelHeaderBrush}" Foreground="{StaticResource TextPrimaryBrush}"
+                    BorderBrush="{StaticResource BorderSubtleBrush}" />
+            <Button Content="OK" IsDefault="True" Width="76" Padding="8,5" Click="OnOkClick"
+                    Background="{StaticResource AccentBlueBrush}" Foreground="White" BorderThickness="0" />
+        </StackPanel>
+    </Grid>
+</Window>

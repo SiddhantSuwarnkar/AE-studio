@@ -19,6 +19,8 @@ public sealed class DocumentTabModel : IDisposable
     public bool IsModified { get; set; }
 
     public IReadOnlyList<PdfPageInfo> Pages { get; init; } = [];
+    public List<AnnotationModel> Annotations { get; init; } = [];
+    public List<PdfLayerModel> Layers { get; init; } = [];
     public string? Title { get; init; }
     public string? Author { get; init; }
     public string? Subject { get; init; }

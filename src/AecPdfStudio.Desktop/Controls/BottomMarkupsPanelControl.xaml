@@ -4,58 +4,113 @@
              Background="{StaticResource PanelSurfaceBrush}">
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="26" />
-            <RowDefinition Height="24" />
+            <RowDefinition Height="32" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0"
-                Background="{StaticResource PanelHeaderBrush}"
-                BorderBrush="{StaticResource BorderSubtleBrush}"
-                BorderThickness="0,1,0,1"
-                Padding="10,0">
-            <DockPanel>
-                <TextBlock Text="{Binding Title}"
-                           VerticalAlignment="Center"
-                           FontWeight="SemiBold"
-                           FontSize="11.5"
-                           Foreground="{StaticResource TextPrimaryBrush}" />
-                <TextBlock Text="  —  Placeholder (Markups List Synchronization in Stage 3)"
-                           VerticalAlignment="Center"
-                           FontSize="11"
-                           Foreground="{StaticResource TextSecondaryBrush}" />
-            </DockPanel>
-        </Border>
+        <!-- Markups List Toolbar -->
+        <DockPanel Grid.Row="0" Background="{StaticResource AppChromeBrush}" LastChildFill="False" Margin="0,0,0,1">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="6,3">
+                <TextBlock Text="MARKUPS LIST" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{StaticResource TextPrimaryBrush}" />
 
-        <ItemsControl Grid.Row="1"
-                      ItemsSource="{Binding PlannedColumns}"
-                      Background="{StaticResource AppChromeBrush}"
-                      BorderBrush="{StaticResource BorderSubtleBrush}"
-                      BorderThickness="0,0,0,1">
-            <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                    <UniformGrid Rows="1" />
-                </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                    <Border BorderBrush="{StaticResource BorderSubtleBrush}"
-                            BorderThickness="0,0,1,0"
-                            Padding="6,3">
-                        <TextBlock Text="{Binding}"
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextSecondaryBrush}" />
-                    </Border>
-                </DataTemplate>
-            </ItemsControl.ItemTemplate>
-        </ItemsControl>
+                <TextBlock Text="Search:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                <TextBox Width="150" Height="22" Padding="4,2" FontSize="11"
+                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                         Background="{StaticResource PanelSurfaceBrush}"
+                         Foreground="{StaticResource TextPrimaryBrush}"
+                         BorderBrush="{StaticResource BorderBrush}"
+                         Margin="0,0,8,0" />
 
-        <TextBlock Grid.Row="2"
-                   Text="{Binding PlaceholderSummary}"
-                   VerticalAlignment="Center"
-                   HorizontalAlignment="Center"
-                   FontSize="11.5"
-                   Foreground="{StaticResource TextSecondaryBrush}" />
+                <TextBlock Text="Status:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                <ComboBox Width="96" Height="22" FontSize="11"
+                          ItemsSource="{Binding StatusOptions}"
+                          SelectedItem="{Binding SelectedStatusFilter}"
+                          Margin="0,0,8,0" />
+
+                <TextBlock Text="Group By:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                <ComboBox Width="92" Height="22" FontSize="11"
+                          ItemsSource="{Binding GroupByOptions}"
+                          SelectedItem="{Binding SelectedGroupBy}"
+                          Margin="0,0,8,0" />
+            </StackPanel>
+
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,3">
+                <Button Content="Columns" Style="{StaticResource CompactToolbarButtonStyle}" Click="ColumnsButton_Click" ToolTip="Show/hide Markups List columns" Margin="0,0,4,0" />
+                <Button Content="+ Custom Col" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding AddCustomColumnCommand}" ToolTip="Add a custom column definition" Margin="0,0,4,0" />
+                <Button Content="Export CSV" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ExportCsvCommand}" ToolTip="Export filtered markups to CSV" Margin="0,0,4,0" />
+                <Button Content="PDF Summary" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ExportPdfSummaryCommand}" ToolTip="Export a PDF Markup Summary report" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Bidirectional Markups DataGrid -->
+        <DataGrid x:Name="MarkupsGrid"
+                  Grid.Row="1"
+                  ItemsSource="{Binding FilteredItems}"
+                  SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                  Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
+                  AutoGenerateColumns="False"
+                  CanUserAddRows="False"
+                  CanUserDeleteRows="False"
+                  CanUserSortColumns="True"
+                  GridLinesVisibility="Horizontal"
+                  HeadersVisibility="Column"
+                  SelectionMode="Single"
+                  Background="{StaticResource PanelSurfaceBrush}"
+                  Foreground="{StaticResource TextPrimaryBrush}"
+                  RowBackground="{StaticResource PanelSurfaceBrush}"
+                  AlternatingRowBackground="{StaticResource AppChromeBrush}"
+                  HorizontalGridLinesBrush="{StaticResource BorderBrush}"
+                  BorderThickness="0"
+                  FontSize="11">
+            <DataGrid.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Zoom to Markup" Click="ZoomToMarkup_Click" />
+                    <Separator />
+                    <MenuItem Header="Copy" Command="{Binding PlacementTarget.Tag.CopySelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="Delete" Command="{Binding PlacementTarget.Tag.DeleteSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <Separator />
+                    <MenuItem Header="Group" Command="{Binding PlacementTarget.Tag.GroupSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="Ungroup" Command="{Binding PlacementTarget.Tag.UngroupSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="Lock / Unlock" Command="{Binding PlacementTarget.Tag.ToggleLockSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <Separator />
+                    <MenuItem Header="Save to Tool Chest (My Tools)" Command="{Binding PlacementTarget.Tag.AddSelectedToToolChestCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </ContextMenu>
+            </DataGrid.ContextMenu>
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Subject" Binding="{Binding Subject, UpdateSourceTrigger=PropertyChanged}" Width="120" />
+                <DataGridTextColumn Header="Page Label" Binding="{Binding PageLabel}" IsReadOnly="True" Width="76" />
+                <DataGridTextColumn Header="Comments" Binding="{Binding Contents, UpdateSourceTrigger=PropertyChanged}" Width="*" MinWidth="160" />
+                <DataGridTextColumn Header="Author" Binding="{Binding Author, UpdateSourceTrigger=PropertyChanged}" Width="95" />
+                <DataGridTextColumn Header="Date" Binding="{Binding DateDisplay}" IsReadOnly="True" Width="115" />
+                <DataGridComboBoxColumn Header="Status"
+                                        SelectedItemBinding="{Binding Status, UpdateSourceTrigger=PropertyChanged}"
+                                        Width="90">
+                    <DataGridComboBoxColumn.ElementStyle>
+                        <Style TargetType="ComboBox">
+                            <Setter Property="ItemsSource" Value="{Binding DataContext.StatusOptions, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
+                        </Style>
+                    </DataGridComboBoxColumn.ElementStyle>
+                    <DataGridComboBoxColumn.EditingElementStyle>
+                        <Style TargetType="ComboBox">
+                            <Setter Property="ItemsSource" Value="{Binding DataContext.StatusOptions, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
+                        </Style>
+                    </DataGridComboBoxColumn.EditingElementStyle>
+                </DataGridComboBoxColumn>
+                <DataGridTemplateColumn Header="Color" Width="52" SortMemberPath="ColorHex">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Border Width="28" Height="12" CornerRadius="2" BorderBrush="#66FFFFFF" BorderThickness="1" HorizontalAlignment="Center">
+                                <Border.Background>
+                                    <SolidColorBrush Color="{Binding ColorHex}" />
+                                </Border.Background>
+                            </Border>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Layer" Binding="{Binding LayerName}" IsReadOnly="True" Width="90" />
+                <DataGridTextColumn Header="Space" Binding="{Binding Space, UpdateSourceTrigger=PropertyChanged}" Width="80" />
+                <DataGridTextColumn Header="Custom" Binding="{Binding CustomSummary}" IsReadOnly="True" Width="120" />
+            </DataGrid.Columns>
+        </DataGrid>
     </Grid>
 </UserControl>

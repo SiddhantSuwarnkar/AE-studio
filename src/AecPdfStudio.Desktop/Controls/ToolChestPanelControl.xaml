@@ -1,0 +1,100 @@
+<UserControl x:Class="AecPdfStudio.Desktop.Controls.ToolChestPanelControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource PanelSurfaceBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="30" />
+            <RowDefinition Height="28" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Search + Add ToolSet -->
+        <Grid Grid.Row="0" Margin="6,3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox Grid.Column="0"
+                     Text="{Binding ToolChest.SearchText, UpdateSourceTrigger=PropertyChanged}"
+                     Background="{StaticResource AppChromeBrush}"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     BorderBrush="{StaticResource BorderSubtleBrush}"
+                     Padding="6,3"
+                     FontSize="11.5"
+                     ToolTip="Search Tool Sets and Presets" />
+            <Button Grid.Column="1" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ToolChest.CreateToolSetCommand}" ToolTip="New Tool Set">
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" />
+            </Button>
+            <Button Grid.Column="2" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding AddSelectedToToolChestCommand}" ToolTip="Save Selected Markup to My Tools">
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74E;" />
+            </Button>
+        </Grid>
+
+        <!-- Drawing vs Properties Mode Toggle -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="8,2">
+            <CheckBox IsChecked="{Binding ToolChest.IsPropertiesMode}"
+                      Content="Properties Mode (apply style to selection)"
+                      Foreground="{StaticResource TextSecondaryBrush}"
+                      FontSize="11"
+                      VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- Tool Sets & Presets -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding ToolChest.FilteredToolSets}" Margin="4">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Expander IsExpanded="True"
+                                  Foreground="{StaticResource TextPrimaryBrush}"
+                                  Background="{StaticResource PanelHeaderBrush}"
+                                  BorderBrush="{StaticResource BorderSubtleBrush}"
+                                  BorderThickness="0,0,0,1"
+                                  Margin="0,2">
+                            <Expander.Header>
+                                <DockPanel LastChildFill="True">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </Expander.Header>
+                            <Expander.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Rename Tool Set" Command="{Binding DataContext.ToolChest.RenameToolSetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                    <MenuItem Header="Delete Tool Set" Command="{Binding DataContext.ToolChest.DeleteToolSetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                </ContextMenu>
+                            </Expander.ContextMenu>
+
+                            <ItemsControl ItemsSource="{Binding Presets}" Margin="4">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="96"
+                                                Margin="3"
+                                                Padding="6,5"
+                                                Background="{StaticResource AppChromeBrush}"
+                                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                BorderThickness="1"
+                                                Cursor="Hand"
+                                                MouseLeftButtonDown="OnPresetMouseDown"
+                                                MouseMove="OnPresetMouseMove"
+                                                ToolTip="Click to place, or drag onto PDF">
+                                            <StackPanel>
+                                                <Border Height="4" Background="{Binding Style.StrokeColorHex}" Margin="0,0,0,4" />
+                                                <TextBlock Text="{Binding Name}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextPrimaryBrush}" />
+                                                <TextBlock Text="{Binding Subtype}" FontSize="9.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Expander>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

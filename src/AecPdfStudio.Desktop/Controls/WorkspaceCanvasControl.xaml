@@ -72,6 +72,7 @@
 
             <ItemsControl x:Name="PagesItemsControl"
                           ItemsSource="{Binding SelectedTab.Pages}"
+                          xmlns:local="clr-namespace:AecPdfStudio.Desktop.Controls"
                           HorizontalAlignment="Center"
                           Margin="20">
                 <ItemsControl.ItemTemplate>
@@ -87,6 +88,7 @@
                                 <Image Source="{Binding RenderedBitmap, Converter={StaticResource RenderedBitmapConv}}"
                                        Stretch="Fill"
                                        RenderOptions.BitmapScalingMode="HighQuality" />
+                                <local:PageOverlayCanvas />
                                 <Border Background="#991E1F22"
                                         HorizontalAlignment="Center"
                                         VerticalAlignment="Center"

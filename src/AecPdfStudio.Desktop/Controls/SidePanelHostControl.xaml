@@ -22,7 +22,7 @@
                        Foreground="{StaticResource TextPrimaryBrush}" />
         </Border>
 
-        <!-- Real Thumbnails Control when Thumbnails is active -->
+        <!-- Real Thumbnails Control -->
         <controls:ThumbnailsPanelControl Grid.Row="1">
             <controls:ThumbnailsPanelControl.Style>
                 <Style TargetType="controls:ThumbnailsPanelControl">
@@ -36,33 +36,81 @@
             </controls:ThumbnailsPanelControl.Style>
         </controls:ThumbnailsPanelControl>
 
-        <!-- Placeholder View for Stage 3-4 Left Panels -->
+        <!-- Real Tool Chest Control -->
+        <controls:ToolChestPanelControl Grid.Row="1" DataContext="{Binding ToolChest}">
+            <controls:ToolChestPanelControl.Style>
+                <Style TargetType="controls:ToolChestPanelControl">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding DataContext.ActiveLeftPanel.Kind, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static models:WorkspacePanelKind.ToolChest}">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </controls:ToolChestPanelControl.Style>
+        </controls:ToolChestPanelControl>
+
+        <!-- Real Layers Control -->
+        <controls:LayersPanelControl Grid.Row="1">
+            <controls:LayersPanelControl.Style>
+                <Style TargetType="controls:LayersPanelControl">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ActiveLeftPanel.Kind}" Value="{x:Static models:WorkspacePanelKind.Layers}">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </controls:LayersPanelControl.Style>
+        </controls:LayersPanelControl>
+
+        <!-- Real Search Control -->
+        <controls:SearchPanelControl Grid.Row="1">
+            <controls:SearchPanelControl.Style>
+                <Style TargetType="controls:SearchPanelControl">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ActiveLeftPanel.Kind}" Value="{x:Static models:WorkspacePanelKind.Search}">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </controls:SearchPanelControl.Style>
+        </controls:SearchPanelControl>
+
+        <!-- Placeholder View for Bookmarks and Measurements (Stage 3/4) -->
         <Border Grid.Row="1" Padding="12">
             <Border.Style>
                 <Style TargetType="Border">
-                    <Setter Property="Visibility" Value="Visible" />
+                    <Setter Property="Visibility" Value="Collapsed" />
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding ActiveLeftPanel.Kind}" Value="{x:Static models:WorkspacePanelKind.Thumbnails}">
-                            <Setter Property="Visibility" Value="Collapsed" />
+                        <DataTrigger Binding="{Binding ActiveLeftPanel.Kind}" Value="{x:Static models:WorkspacePanelKind.Bookmarks}">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding ActiveLeftPanel.Kind}" Value="{x:Static models:WorkspacePanelKind.Measurements}">
+                            <Setter Property="Visibility" Value="Visible" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </Border.Style>
             <StackPanel>
-                <Border Background="{StaticResource PlaceholderBadgeBrush}"
-                        BorderBrush="#35568F"
+                <Border Background="{StaticResource AppChromeBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
                         BorderThickness="1"
-                        Padding="8,6"
-                        Margin="0,0,0,10">
-                    <TextBlock Text="Stage 2 Placeholder Panel"
-                               FontSize="11"
-                               FontWeight="SemiBold"
-                               Foreground="#82B1FF" />
+                        CornerRadius="3"
+                        Padding="10">
+                    <StackPanel>
+                        <TextBlock Text="PLANNED STAGE"
+                                   FontSize="10"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource AccentBrush}"
+                                   Margin="0,0,0,4" />
+                        <TextBlock Text="{Binding ActiveLeftPanel.PlaceholderDescription}"
+                                   TextWrapping="Wrap"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                    </StackPanel>
                 </Border>
-                <TextBlock Text="{Binding ActiveLeftPanel.PlaceholderSummary}"
-                           TextWrapping="Wrap"
-                           FontSize="11.5"
-                           Foreground="{StaticResource TextSecondaryBrush}" />
             </StackPanel>
         </Border>
     </Grid>

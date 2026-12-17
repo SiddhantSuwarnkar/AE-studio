@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
+using AecPdfStudio.Core.Pdfium;
 using AecPdfStudio.Core.Services;
 using AecPdfStudio.Desktop.Services;
 using AecPdfStudio.ViewModels;
@@ -31,17 +32,26 @@ public partial class App : Application
         ConfigureServices(services);
         _serviceProvider = services.BuildServiceProvider();
 
-        Log.Information("AEC PDF Studio Stage 1 starting.");
+        Log.Information("AEC PDF Studio Stage 2 starting.");
 
         var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
         mainWindow.Show();
+
+        if (e.Args.Length > 0 && File.Exists(e.Args[0]))
+        {
+            var vm = _serviceProvider.GetRequiredService<MainViewModel>();
+            _ = vm.OpenFilePathAsync(e.Args[0]);
+        }
     }
 
     private static void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton(Log.Logger);
         services.AddSingleton<IWorkspaceLogService, SerilogWorkspaceLogService>();
+        services.AddSingleton<IPdfEngineService, PdfiumEngineService>();
         services.AddSingleton<IFileDialogService, WpfFileDialogService>();
+        services.AddSingleton<IPasswordPromptService, WpfPasswordPromptService>();
+        services.AddSingleton<IUserNotificationService, WpfUserNotificationService>();
         services.AddSingleton<IDocumentService, DocumentService>();
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<MainWindow>();

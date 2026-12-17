@@ -1,8 +1,10 @@
 {
   "version": 2,
-  "dgSpecHash": "PAey3ss0c80=",
+  "dgSpecHash": "tQouOzGvz64=",
   "success": true,
   "projectFilePath": "C:\\New Architect\\Application\\src\\AecPdfStudio.Core\\AecPdfStudio.Core.csproj",
-  "expectedPackageFiles": [],
+  "expectedPackageFiles": [
+    "C:\\Users\\Admin\\.nuget\\packages\\bblanchon.pdfium.win32\\161.0.8206\\bblanchon.pdfium.win32.161.0.8206.nupkg.sha512"
+  ],
   "logs": []
 }

@@ -9,29 +9,27 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Panel Header -->
         <Border Grid.Row="0"
                 Background="{StaticResource PanelHeaderBrush}"
                 BorderBrush="{StaticResource BorderSubtleBrush}"
                 BorderThickness="0,1,0,1"
-                Padding="8,0">
+                Padding="10,0">
             <DockPanel>
                 <TextBlock Text="{Binding Title}"
                            VerticalAlignment="Center"
                            FontWeight="SemiBold"
                            FontSize="11.5"
                            Foreground="{StaticResource TextPrimaryBrush}" />
-                <TextBlock Text="  —  Stage 1 Placeholder (Markups List Synchronization in Stage 3)"
+                <TextBlock Text="  —  Placeholder (Markups List Synchronization in Stage 3)"
                            VerticalAlignment="Center"
                            FontSize="11"
                            Foreground="{StaticResource TextSecondaryBrush}" />
             </DockPanel>
         </Border>
 
-        <!-- Planned Column Headers -->
         <ItemsControl Grid.Row="1"
                       ItemsSource="{Binding PlannedColumns}"
-                      Background="#F8F9FB"
+                      Background="{StaticResource AppChromeBrush}"
                       BorderBrush="{StaticResource BorderSubtleBrush}"
                       BorderThickness="0,0,0,1">
             <ItemsControl.ItemsPanel>
@@ -53,7 +51,6 @@
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <!-- Empty Table State -->
         <TextBlock Grid.Row="2"
                    Text="{Binding PlaceholderSummary}"
                    VerticalAlignment="Center"

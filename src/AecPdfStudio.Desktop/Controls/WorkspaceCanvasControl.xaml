@@ -3,8 +3,14 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="{StaticResource CanvasBackdropBrush}">
     <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="32" />
+        </Grid.RowDefinitions>
+
         <!-- Empty State when no document tab is open -->
-        <Border HorizontalAlignment="Center"
+        <Border Grid.Row="0"
+                HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Background="{StaticResource PanelSurfaceBrush}"
                 BorderBrush="{StaticResource BorderSubtleBrush}"
@@ -22,19 +28,19 @@
                 </Style>
             </Border.Style>
             <StackPanel>
-                <TextBlock Text="AEC PDF Studio — Stage 1 Shell"
+                <TextBlock Text="AEC PDF Studio"
                            FontSize="16"
                            FontWeight="SemiBold"
                            Foreground="{StaticResource TextPrimaryBrush}" />
-                <TextBlock Text="Open a PDF document (File &gt; Open or Ctrl+O) to inspect document tab management and workspace controls."
+                <TextBlock Text="Open a PDF document (File &gt; Open or Ctrl+O) to view, navigate, zoom, rotate, and inspect page thumbnails."
                            TextWrapping="Wrap"
-                           Margin="0,8,0,14"
+                           Margin="0,8,0,16"
                            Foreground="{StaticResource TextSecondaryBrush}"
                            FontSize="12" />
                 <Button Content="Open PDF Document..."
                         Command="{Binding OpenDocumentCommand}"
                         HorizontalAlignment="Left"
-                        Padding="12,6"
+                        Padding="14,7"
                         Background="{StaticResource AccentBlueBrush}"
                         Foreground="White"
                         BorderThickness="0"
@@ -42,10 +48,17 @@
             </StackPanel>
         </Border>
 
-        <!-- Placeholder PDF Page Sheet when a document tab is selected -->
-        <ScrollViewer HorizontalScrollBarVisibility="Auto"
+        <!-- Multi-Page Continuous Vertical ScrollViewer -->
+        <ScrollViewer x:Name="PageScrollViewer"
+                      Grid.Row="0"
+                      HorizontalScrollBarVisibility="Auto"
                       VerticalScrollBarVisibility="Auto"
-                      Padding="24">
+                      Background="{StaticResource CanvasBackdropBrush}"
+                      ScrollChanged="OnScrollChanged"
+                      PreviewMouseWheel="OnPreviewMouseWheel"
+                      PreviewMouseLeftButtonDown="OnPreviewMouseLeftButtonDown"
+                      PreviewMouseMove="OnPreviewMouseMove"
+                      PreviewMouseLeftButtonUp="OnPreviewMouseLeftButtonUp">
             <ScrollViewer.Style>
                 <Style TargetType="ScrollViewer">
                     <Setter Property="Visibility" Value="Visible" />
@@ -57,89 +70,140 @@
                 </Style>
             </ScrollViewer.Style>
 
-            <Border Width="680"
-                    Height="880"
-                    Background="White"
-                    BorderBrush="#9AA4B2"
+            <ItemsControl x:Name="PagesItemsControl"
+                          ItemsSource="{Binding SelectedTab.Pages}"
+                          HorizontalAlignment="Center"
+                          Margin="20">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Width="{Binding DisplayWidth}"
+                                Height="{Binding DisplayHeight}"
+                                Margin="0,0,0,14"
+                                Background="White"
+                                BorderBrush="#1A1B1E"
+                                BorderThickness="1"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Image Source="{Binding RenderedBitmap, Converter={StaticResource RenderedBitmapConv}}"
+                                       Stretch="Fill"
+                                       RenderOptions.BitmapScalingMode="HighQuality" />
+                                <Border Background="#991E1F22"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Padding="12,6"
+                                        CornerRadius="3"
+                                        Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Rendering page..."
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               FontSize="11.5" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <!-- Document Loading Overlay -->
+        <Border Grid.Row="0"
+                Background="#B01E1F22"
+                Visibility="{Binding IsDocumentLoading, Converter={StaticResource BoolToVis}}">
+            <Border Background="{StaticResource PanelSurfaceBrush}"
+                    BorderBrush="{StaticResource BorderSubtleBrush}"
                     BorderThickness="1"
+                    Padding="20,12"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.18" />
-                </Border.Effect>
-                <Grid Margin="32">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <!-- Header Info -->
-                    <Border Grid.Row="0"
-                            Background="{StaticResource PlaceholderBadgeBrush}"
-                            BorderBrush="#B6CEFF"
-                            BorderThickness="1"
-                            Padding="14,10">
-                        <StackPanel>
-                            <TextBlock Text="STAGE 1 PLACEHOLDER CANVAS (PDFium Rendering in Stage 2)"
-                                       FontWeight="SemiBold"
-                                       FontSize="12"
-                                       Foreground="{StaticResource AccentBlueBrush}" />
-                            <TextBlock Text="{Binding SelectedTab.FileName}"
-                                       FontSize="15"
-                                       FontWeight="Bold"
-                                       Margin="0,6,0,2"
-                                       Foreground="{StaticResource TextPrimaryBrush}" />
-                            <TextBlock Text="{Binding SelectedTab.FilePath}"
-                                       FontSize="11"
-                                       TextTrimming="CharacterEllipsis"
-                                       Foreground="{StaticResource TextSecondaryBrush}" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Engineering Grid Placeholder -->
-                    <Border Grid.Row="1"
-                            Margin="0,18"
-                            BorderBrush="{StaticResource BorderSubtleBrush}"
-                            BorderThickness="1"
-                            Background="#FAFBFC">
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24">
-                            <TextBlock Text="PDF Viewport Placeholder"
-                                       FontSize="16"
-                                       FontWeight="SemiBold"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{StaticResource TextPrimaryBrush}" />
-                            <TextBlock Text="{Binding SelectedTab.PageStatusText, StringFormat='Current View: {0}'}"
-                                       FontSize="12"
-                                       Margin="0,8,0,2"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{StaticResource TextSecondaryBrush}" />
-                            <TextBlock Text="{Binding SelectedTab.ZoomText, StringFormat='Zoom: {0}'}"
-                                       FontSize="12"
-                                       Margin="0,2"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{StaticResource TextSecondaryBrush}" />
-                            <TextBlock Text="{Binding SelectedTab.RotationText, StringFormat='Rotation: {0}'}"
-                                       FontSize="12"
-                                       Margin="0,2"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{StaticResource TextSecondaryBrush}" />
-                            <TextBlock Text="{Binding SelectedTab.FileSizeDisplay, StringFormat='File Size: {0}'}"
-                                       FontSize="12"
-                                       Margin="0,2"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{StaticResource TextSecondaryBrush}" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Footer -->
-                    <TextBlock Grid.Row="2"
-                               Text="Stage 1: Shell, Tabs, Panels, Navigation &amp; File Open verified. Stage 2 will integrate PDFium tiled rendering."
-                               FontSize="11"
-                               HorizontalAlignment="Center"
-                               Foreground="{StaticResource TextSecondaryBrush}" />
-                </Grid>
+                <TextBlock Text="Loading PDF document..."
+                           Foreground="{StaticResource TextPrimaryBrush}"
+                           FontSize="12.5" />
             </Border>
-        </ScrollViewer>
+        </Border>
+
+        <!-- Bottom Canvas Navigation Bar (Bluebeam-style) -->
+        <Border Grid.Row="1"
+                Background="{StaticResource PanelHeaderBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="8,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Fit Controls & Cursor Mode -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding FitPageCommand}" ToolTip="Fit Page">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE9A6;" VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <TextBlock Text="Fit Page" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding FitWidthCommand}" ToolTip="Fit Width">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE9A5;" VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <TextBlock Text="Fit Width" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding SetCursorToolCommand}" CommandParameter="Select" ToolTip="Select Tool">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B0;" />
+                    </Button>
+                    <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding SetCursorToolCommand}" CommandParameter="Pan" ToolTip="Hand / Pan Tool">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7C9;" />
+                    </Button>
+                </StackPanel>
+
+                <!-- Center: Page Navigation -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding FirstPageCommand}" ToolTip="First Page">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE892;" />
+                    </Button>
+                    <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding PreviousPageCommand}" ToolTip="Previous Page (Ctrl+Left)">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE76B;" />
+                    </Button>
+                    <TextBox Width="44"
+                             Height="22"
+                             VerticalContentAlignment="Center"
+                             HorizontalContentAlignment="Center"
+                             Text="{Binding SelectedTab.PageNumberInput, UpdateSourceTrigger=PropertyChanged}"
+                             Background="{StaticResource AppChromeBrush}"
+                             Foreground="{StaticResource TextPrimaryBrush}"
+                             BorderBrush="{StaticResource BorderSubtleBrush}"
+                             IsEnabled="{Binding HasOpenDocument}"
+                             Margin="4,0">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Enter" Command="{Binding GoToPageCommand}" CommandParameter="{Binding SelectedTab.PageNumberInput}" />
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <TextBlock Text="{Binding SelectedTab.TotalPages, StringFormat='of {0}', FallbackValue='of 0'}"
+                               VerticalAlignment="Center"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               FontSize="11.5"
+                               Margin="2,0,4,0" />
+                    <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding NextPageCommand}" ToolTip="Next Page (Ctrl+Right)">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE76C;" />
+                    </Button>
+                    <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding LastPageCommand}" ToolTip="Last Page">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE893;" />
+                    </Button>
+                </StackPanel>
+
+                <!-- Right: Page Dimensions & Zoom -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding StatusDimensionsText}"
+                               VerticalAlignment="Center"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               FontSize="11.5"
+                               Margin="0,0,12,0" />
+                    <TextBlock Text="{Binding StatusZoomText}"
+                               VerticalAlignment="Center"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               FontWeight="SemiBold"
+                               FontSize="11.5" />
+                </StackPanel>
+            </Grid>
+        </Border>
     </Grid>
 </UserControl>

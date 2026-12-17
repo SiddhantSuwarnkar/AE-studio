@@ -15,6 +15,25 @@
           "AecPdfStudio.ViewModels.dll": {}
         }
       },
+      "bblanchon.PDFium.Win32/161.0.8206": {
+        "runtimeTargets": {
+          "runtimes/win-arm64/native/pdfium.dll": {
+            "rid": "win-arm64",
+            "assetType": "native",
+            "fileVersion": "161.0.8206.0"
+          },
+          "runtimes/win-x64/native/pdfium.dll": {
+            "rid": "win-x64",
+            "assetType": "native",
+            "fileVersion": "161.0.8206.0"
+          },
+          "runtimes/win-x86/native/pdfium.dll": {
+            "rid": "win-x86",
+            "assetType": "native",
+            "fileVersion": "161.0.8206.0"
+          }
+        }
+      },
       "CommunityToolkit.Mvvm/8.4.2": {
         "runtime": {
           "lib/net8.0/CommunityToolkit.Mvvm.dll": {
@@ -24,6 +43,9 @@
         }
       },
       "AecPdfStudio.Core/1.0.0": {
+        "dependencies": {
+          "bblanchon.PDFium.Win32": "161.0.8206"
+        },
         "runtime": {
           "AecPdfStudio.Core.dll": {
             "assemblyVersion": "1.0.0.0",
@@ -38,6 +60,13 @@
       "type": "project",
       "serviceable": false,
       "sha512": ""
+    },
+    "bblanchon.PDFium.Win32/161.0.8206": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-dihY/yir6tgtLGjIZ3SzKsdhoJi9Qhj1/fVOGFiLz83Pr9CT0hVMv81byd/GYqKpmtfSyXY6YMynNgs90fU2uQ==",
+      "path": "bblanchon.pdfium.win32/161.0.8206",
+      "hashPath": "bblanchon.pdfium.win32.161.0.8206.nupkg.sha512"
     },
     "CommunityToolkit.Mvvm/8.4.2": {
       "type": "package",

@@ -149,3 +149,6 @@ C:\New Architect\Application\tests\AecPdfStudio.Tests\obj\Debug\net10.0\refint\A
 C:\New Architect\Application\tests\AecPdfStudio.Tests\obj\Debug\net10.0\AecPdfStudio.Tests.pdb
 C:\New Architect\Application\tests\AecPdfStudio.Tests\obj\Debug\net10.0\AecPdfStudio.Tests.genruntimeconfig.cache
 C:\New Architect\Application\tests\AecPdfStudio.Tests\obj\Debug\net10.0\ref\AecPdfStudio.Tests.dll
+C:\New Architect\Application\tests\AecPdfStudio.Tests\bin\Debug\net10.0\runtimes\win-arm64\native\pdfium.dll
+C:\New Architect\Application\tests\AecPdfStudio.Tests\bin\Debug\net10.0\runtimes\win-x64\native\pdfium.dll
+C:\New Architect\Application\tests\AecPdfStudio.Tests\bin\Debug\net10.0\runtimes\win-x86\native\pdfium.dll

@@ -3,13 +3,14 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:models="clr-namespace:AecPdfStudio.Core.Models;assembly=AecPdfStudio.Core"
         xmlns:controls="clr-namespace:AecPdfStudio.Desktop.Controls"
-        Title="AEC PDF Studio (Stage 1 Shell)"
-        Width="1360"
-        Height="860"
+        Title="AEC PDF Studio"
+        Width="1400"
+        Height="880"
         MinWidth="960"
         MinHeight="600"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource AppChromeBrush}">
+        Background="{StaticResource AppChromeBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}">
 
     <Window.InputBindings>
         <KeyBinding Key="O" Modifiers="Control" Command="{Binding OpenDocumentCommand}" />
@@ -22,49 +23,56 @@
         <KeyBinding Key="D0" Modifiers="Control" Command="{Binding ResetZoomCommand}" />
         <KeyBinding Key="Left" Modifiers="Control" Command="{Binding PreviousPageCommand}" />
         <KeyBinding Key="Right" Modifiers="Control" Command="{Binding NextPageCommand}" />
+        <KeyBinding Key="Home" Modifiers="Control" Command="{Binding FirstPageCommand}" />
+        <KeyBinding Key="End" Modifiers="Control" Command="{Binding LastPageCommand}" />
         <KeyBinding Key="F1" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Help / Shortcuts" />
     </Window.InputBindings>
 
     <DockPanel>
         <!-- 1. Main Menu Bar -->
         <Menu DockPanel.Dock="Top"
-              Background="{StaticResource PanelSurfaceBrush}"
+              Background="{StaticResource AppChromeBrush}"
+              Foreground="{StaticResource TextPrimaryBrush}"
               BorderBrush="{StaticResource BorderSubtleBrush}"
               BorderThickness="0,0,0,1"
-              Padding="2,2">
+              Padding="4,2">
             <MenuItem Header="_File">
                 <MenuItem Header="_Open..." InputGestureText="Ctrl+O" Command="{Binding OpenDocumentCommand}" />
                 <MenuItem Header="_Close Tab" InputGestureText="Ctrl+W" Command="{Binding CloseActiveTabCommand}" />
                 <Separator />
-                <MenuItem Header="Save (Stage 2)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="File > Save" />
-                <MenuItem Header="Save As... (Stage 2)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="File > Save As" />
+                <MenuItem Header="Save (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="File > Save" />
+                <MenuItem Header="Save As... (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="File > Save As" />
                 <MenuItem Header="Print... (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="File > Print" />
                 <Separator />
                 <MenuItem Header="E_xit" Click="OnExitClick" />
             </MenuItem>
             <MenuItem Header="_Edit">
-                <MenuItem Header="Undo (Stage 2)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Edit > Undo" />
-                <MenuItem Header="Redo (Stage 2)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Edit > Redo" />
+                <MenuItem Header="Undo (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Edit > Undo" />
+                <MenuItem Header="Redo (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Edit > Redo" />
                 <Separator />
-                <MenuItem Header="Pan" Command="{Binding SetCursorToolCommand}" CommandParameter="Pan" />
                 <MenuItem Header="Select" Command="{Binding SetCursorToolCommand}" CommandParameter="Select" />
+                <MenuItem Header="Pan (Hand)" Command="{Binding SetCursorToolCommand}" CommandParameter="Pan" />
             </MenuItem>
             <MenuItem Header="_View">
                 <MenuItem Header="Zoom _In" InputGestureText="Ctrl++" Command="{Binding ZoomInCommand}" />
                 <MenuItem Header="Zoom _Out" InputGestureText="Ctrl+-" Command="{Binding ZoomOutCommand}" />
                 <MenuItem Header="Actual Size (100%)" InputGestureText="Ctrl+0" Command="{Binding ResetZoomCommand}" />
+                <MenuItem Header="Fit Page" Command="{Binding FitPageCommand}" />
+                <MenuItem Header="Fit Width" Command="{Binding FitWidthCommand}" />
                 <Separator />
                 <MenuItem Header="Rotate Clockwise 90°" Command="{Binding RotateClockwiseCommand}" />
+                <MenuItem Header="First Page" InputGestureText="Ctrl+Home" Command="{Binding FirstPageCommand}" />
                 <MenuItem Header="Previous Page" InputGestureText="Ctrl+Left" Command="{Binding PreviousPageCommand}" />
                 <MenuItem Header="Next Page" InputGestureText="Ctrl+Right" Command="{Binding NextPageCommand}" />
+                <MenuItem Header="Last Page" InputGestureText="Ctrl+End" Command="{Binding LastPageCommand}" />
             </MenuItem>
             <MenuItem Header="_Document">
-                <MenuItem Header="Document Properties (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Document > Properties" />
+                <MenuItem Header="Document Properties" Command="{Binding ToggleRightPanelCommand}" />
                 <MenuItem Header="Compare Documents (Stage 5)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Document > Compare" />
                 <MenuItem Header="OCR (Stage 5)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Document > OCR" />
             </MenuItem>
             <MenuItem Header="_Tools">
-                <MenuItem Header="Markups (Stage 2)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Tools > Markup" />
+                <MenuItem Header="Markups (Stage 3)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Tools > Markup" />
                 <MenuItem Header="Measure &amp; Scale (Stage 4)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Tools > Measure" />
                 <MenuItem Header="Forms (Stage 5)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Tools > Form" />
             </MenuItem>
@@ -85,28 +93,57 @@
             </MenuItem>
         </Menu>
 
-        <!-- 2. Compact Engineering Toolbar -->
+        <!-- 2. Compact Engineering Toolbar with Segoe Fluent Icons -->
         <Border DockPanel.Dock="Top"
-                Background="{StaticResource AppChromeBrush}"
+                Background="{StaticResource PanelHeaderBrush}"
                 BorderBrush="{StaticResource BorderSubtleBrush}"
                 BorderThickness="0,0,0,1"
-                Padding="4,1">
+                Padding="6,2">
             <WrapPanel Orientation="Horizontal">
-                <Button Content="Open" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding OpenDocumentCommand}" ToolTip="Open PDF (Ctrl+O)" />
-                <Button Content="Close" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding CloseActiveTabCommand}" ToolTip="Close Active Tab (Ctrl+W)" />
-                <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Margin="4,3" />
-                <Button Content="Select" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding SetCursorToolCommand}" CommandParameter="Select" />
-                <Button Content="Pan" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding SetCursorToolCommand}" CommandParameter="Pan" />
-                <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Margin="4,3" />
-                <Button Content="Zoom -" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ZoomOutCommand}" />
-                <Button Content="100%" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ResetZoomCommand}" />
-                <Button Content="Zoom +" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ZoomInCommand}" />
-                <Button Content="Rotate 90°" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding RotateClockwiseCommand}" />
-                <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Margin="4,3" />
-                <Button Content="Prev" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding PreviousPageCommand}" />
-                <Button Content="Next" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding NextPageCommand}" />
-                <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Margin="4,3" />
-                <Button Content="[Markup: Stage 2]" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Markup Tools" />
+                <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding OpenDocumentCommand}" ToolTip="Open PDF (Ctrl+O)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" VerticalAlignment="Center" Margin="0,0,5,0" />
+                        <TextBlock Text="Open" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding CloseActiveTabCommand}" ToolTip="Close Active Tab (Ctrl+W)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" VerticalAlignment="Center" Margin="0,0,5,0" />
+                        <TextBlock Text="Close" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Background="{StaticResource BorderSubtleBrush}" Margin="6,4" />
+
+                <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding SetCursorToolCommand}" CommandParameter="Select" ToolTip="Select Tool">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B0;" VerticalAlignment="Center" Margin="0,0,5,0" />
+                        <TextBlock Text="Select" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding SetCursorToolCommand}" CommandParameter="Pan" ToolTip="Pan / Hand Tool">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7C9;" VerticalAlignment="Center" Margin="0,0,5,0" />
+                        <TextBlock Text="Pan" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Background="{StaticResource BorderSubtleBrush}" Margin="6,4" />
+
+                <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ZoomOutCommand}" ToolTip="Zoom Out (Ctrl+-)">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71F;" />
+                </Button>
+                <Button Content="100%" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ResetZoomCommand}" ToolTip="Actual Size (Ctrl+0)" />
+                <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ZoomInCommand}" ToolTip="Zoom In (Ctrl++)">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A3;" />
+                </Button>
+                <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding RotateClockwiseCommand}" ToolTip="Rotate 90° Clockwise">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7AD;" VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <TextBlock Text="Rotate" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Background="{StaticResource BorderSubtleBrush}" Margin="6,4" />
+
+                <Button Content="[Markup: Stage 3]" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Markup Tools" />
                 <Button Content="[Measure: Stage 4]" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="Measurement Tools" />
             </WrapPanel>
         </Border>
@@ -114,7 +151,8 @@
         <!-- 3. Bottom Status Bar -->
         <StatusBar DockPanel.Dock="Bottom"
                    Height="24"
-                   Background="{StaticResource PanelHeaderBrush}"
+                   Background="{StaticResource AppChromeBrush}"
+                   Foreground="{StaticResource TextPrimaryBrush}"
                    BorderBrush="{StaticResource BorderSubtleBrush}"
                    BorderThickness="0,1,0,0"
                    FontSize="11">
@@ -136,50 +174,48 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="175" MinHeight="0" />
+                <RowDefinition Height="165" MinHeight="0" />
             </Grid.RowDefinitions>
 
-            <!-- Upper Workspace: Left Rail + Left Panel + Splitter + Center Canvas + Splitter + Right Properties -->
             <Grid Grid.Row="0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="38" />
-                    <ColumnDefinition Width="240" MinWidth="0" />
+                    <ColumnDefinition Width="40" />
+                    <ColumnDefinition Width="230" MinWidth="0" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" MinWidth="320" />
+                    <ColumnDefinition Width="*" MinWidth="340" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="240" MinWidth="0" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Left Panel Icon Rail -->
+                <!-- Left Vertical Panel Rail (Segoe Fluent Icons) -->
                 <Border Grid.Column="0"
                         Background="{StaticResource AppChromeBrush}"
                         BorderBrush="{StaticResource BorderSubtleBrush}"
                         BorderThickness="0,0,1,0">
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Top" Margin="0,4">
-                            <Button Content="TH" ToolTip="Thumbnails" Style="{StaticResource PanelRailButtonStyle}"
+                            <Button Content="&#xE8A5;" ToolTip="Thumbnails" Style="{StaticResource PanelRailButtonStyle}"
                                     Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Thumbnails}" />
-                            <Button Content="BM" ToolTip="Bookmarks" Style="{StaticResource PanelRailButtonStyle}"
+                            <Button Content="&#xE82D;" ToolTip="Bookmarks (Stage 3)" Style="{StaticResource PanelRailButtonStyle}"
                                     Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Bookmarks}" />
-                            <Button Content="TC" ToolTip="Tool Chest" Style="{StaticResource PanelRailButtonStyle}"
+                            <Button Content="&#xEA86;" ToolTip="Tool Chest (Stage 3)" Style="{StaticResource PanelRailButtonStyle}"
                                     Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.ToolChest}" />
-                            <Button Content="LY" ToolTip="Layers" Style="{StaticResource PanelRailButtonStyle}"
+                            <Button Content="&#xE81E;" ToolTip="Layers (Stage 3)" Style="{StaticResource PanelRailButtonStyle}"
                                     Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Layers}" />
-                            <Button Content="MS" ToolTip="Measurements" Style="{StaticResource PanelRailButtonStyle}"
+                            <Button Content="&#xECC6;" ToolTip="Measurements (Stage 4)" Style="{StaticResource PanelRailButtonStyle}"
                                     Command="{Binding SelectLeftPanelCommand}" CommandParameter="{x:Static models:WorkspacePanelKind.Measurements}" />
                         </StackPanel>
                         <Button DockPanel.Dock="Bottom"
-                                Content="ML"
+                                Content="&#xE8A4;"
                                 ToolTip="Toggle Markups List"
                                 Style="{StaticResource PanelRailButtonStyle}"
                                 Command="{Binding ToggleBottomPanelCommand}" />
                     </DockPanel>
                 </Border>
 
-                <!-- Left Docked Panel Host -->
+                <!-- Left Panel Host -->
                 <controls:SidePanelHostControl Grid.Column="1"
-                                               DataContext="{Binding ActiveLeftPanel}"
-                                               Visibility="{Binding DataContext.IsLeftPanelVisible, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                                               Visibility="{Binding IsLeftPanelVisible, Converter={StaticResource BoolToVis}}" />
 
                 <GridSplitter Grid.Column="2"
                               Width="4"
@@ -188,16 +224,16 @@
                               Style="{StaticResource EngineeringGridSplitterStyle}"
                               Visibility="{Binding IsLeftPanelVisible, Converter={StaticResource BoolToVis}}" />
 
-                <!-- Central Document Tabs + Placeholder Canvas -->
+                <!-- Central Document Tabs + PDF Viewport -->
                 <Grid Grid.Column="3">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="28" />
+                        <RowDefinition Height="30" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
                     <!-- Document Tab Strip -->
                     <Border Grid.Row="0"
-                            Background="{StaticResource PanelHeaderBrush}"
+                            Background="{StaticResource AppChromeBrush}"
                             BorderBrush="{StaticResource BorderSubtleBrush}"
                             BorderThickness="0,0,0,1">
                         <ListBox ItemsSource="{Binding OpenTabs}"
@@ -211,27 +247,51 @@
                                     <StackPanel Orientation="Horizontal" />
                                 </ItemsPanelTemplate>
                             </ListBox.ItemsPanel>
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="Margin" Value="0" />
+                                    <Setter Property="Background" Value="{StaticResource PanelHeaderBrush}" />
+                                    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+                                    <Setter Property="BorderThickness" Value="0,0,1,0" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border Background="{TemplateBinding Background}"
+                                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                                        BorderThickness="{TemplateBinding BorderThickness}">
+                                                    <ContentPresenter />
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Style.Triggers>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource CanvasBackdropBrush}" />
+                                            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Padding="8,3"
-                                            Background="{StaticResource PanelSurfaceBrush}"
-                                            BorderBrush="{StaticResource BorderSubtleBrush}"
-                                            BorderThickness="0,0,1,0">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding FileName}"
-                                                       VerticalAlignment="Center"
-                                                       FontSize="11.5"
-                                                       Margin="0,0,8,0" />
-                                            <Button Content="×"
-                                                    FontSize="11"
-                                                    Padding="4,0"
-                                                    Background="Transparent"
-                                                    BorderThickness="0"
-                                                    Cursor="Hand"
-                                                    Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}" />
-                                        </StackPanel>
-                                    </Border>
+                                    <StackPanel Orientation="Horizontal" Margin="10,5">
+                                        <TextBlock Text="{Binding FileName}"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="11.5"
+                                                   Margin="0,0,8,0" />
+                                        <Button Content="&#xE711;"
+                                                FontFamily="{StaticResource IconFont}"
+                                                FontSize="9"
+                                                Padding="4,2"
+                                                Background="Transparent"
+                                                Foreground="{StaticResource TextSecondaryBrush}"
+                                                BorderThickness="0"
+                                                Cursor="Hand"
+                                                Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}" />
+                                    </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
@@ -252,11 +312,10 @@
                         BorderBrush="{StaticResource BorderSubtleBrush}"
                         BorderThickness="1,0,0,0"
                         Visibility="{Binding IsRightPanelVisible, Converter={StaticResource BoolToVis}}">
-                    <controls:SidePanelHostControl DataContext="{Binding PropertiesPanel}" />
+                    <controls:PropertiesPanelControl />
                 </Border>
             </Grid>
 
-            <!-- Horizontal Splitter for Bottom Markups List -->
             <GridSplitter Grid.Row="1"
                           Height="4"
                           HorizontalAlignment="Stretch"
@@ -264,7 +323,6 @@
                           Style="{StaticResource EngineeringGridSplitterStyle}"
                           Visibility="{Binding IsBottomPanelVisible, Converter={StaticResource BoolToVis}}" />
 
-            <!-- Bottom Markups List Panel -->
             <controls:BottomMarkupsPanelControl Grid.Row="2"
                                                 DataContext="{Binding MarkupsListPanel}"
                                                 Visibility="{Binding DataContext.IsBottomPanelVisible, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />

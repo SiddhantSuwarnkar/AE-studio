@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("AecPdfStudio.Desktop")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+7d99ebf4930d634c0cc13d10c10ee0de3ef05219")]
 [assembly: System.Reflection.AssemblyProductAttribute("AecPdfStudio.Desktop")]
 [assembly: System.Reflection.AssemblyTitleAttribute("AecPdfStudio.Desktop")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

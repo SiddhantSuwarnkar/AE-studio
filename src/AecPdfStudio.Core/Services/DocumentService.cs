@@ -1,21 +1,25 @@
-using System.Text;
 using AecPdfStudio.Core.Models;
 
 namespace AecPdfStudio.Core.Services;
 
 /// <summary>
-/// Stage 1 document service: validates PDF file header/metadata on disk without invoking PDFium rendering yet.
+/// Opens PDF documents via the modular IPdfEngineService and populates DocumentTabModel metadata.
 /// </summary>
 public sealed class DocumentService : IDocumentService
 {
+    private readonly IPdfEngineService _pdfEngine;
     private readonly IWorkspaceLogService _log;
 
-    public DocumentService(IWorkspaceLogService log)
+    public DocumentService(IPdfEngineService pdfEngine, IWorkspaceLogService log)
     {
+        _pdfEngine = pdfEngine;
         _log = log;
     }
 
-    public async Task<DocumentTabModel> OpenDocumentAsync(string filePath, CancellationToken cancellationToken = default)
+    public async Task<DocumentTabModel> OpenDocumentAsync(
+        string filePath,
+        string? password = null,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(filePath))
         {
@@ -28,20 +32,9 @@ public sealed class DocumentService : IDocumentService
         }
 
         var fileInfo = new FileInfo(filePath);
+        var session = await _pdfEngine.OpenDocumentAsync(filePath, password, cancellationToken);
 
-        // Verify %PDF- header asynchronously without loading the entire file into memory.
-        var headerBuffer = new byte[5];
-        await using (var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 4096, useAsync: true))
-        {
-            var bytesRead = await stream.ReadAsync(headerBuffer.AsMemory(0, 5), cancellationToken);
-            var header = Encoding.ASCII.GetString(headerBuffer, 0, bytesRead);
-            if (!header.StartsWith("%PDF-", StringComparison.Ordinal))
-            {
-                throw new InvalidDataException($"File '{fileInfo.Name}' does not have a valid %PDF- header.");
-            }
-        }
-
-        _log.Info($"Opened PDF metadata for '{fileInfo.FullName}' ({fileInfo.Length} bytes).");
+        _log.Info($"Opened PDF '{fileInfo.FullName}' ({fileInfo.Length} bytes, {session.PageCount} pages).");
 
         return new DocumentTabModel
         {
@@ -49,8 +42,14 @@ public sealed class DocumentService : IDocumentService
             FilePath = fileInfo.FullName,
             FileSizeBytes = fileInfo.Length,
             CurrentPage = 1,
-            TotalPages = 1, // Placeholder until Stage 2 PDFium page count integration
-            ZoomPercent = 100.0
+            TotalPages = session.PageCount,
+            ZoomPercent = 100.0,
+            Pages = session.Pages,
+            Title = session.Title,
+            Author = session.Author,
+            Subject = session.Subject,
+            Creator = session.Creator,
+            Session = session
         };
     }
 }

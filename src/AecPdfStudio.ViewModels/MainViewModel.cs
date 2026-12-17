@@ -7,21 +7,27 @@ using CommunityToolkit.Mvvm.Input;
 namespace AecPdfStudio.ViewModels;
 
 /// <summary>
-/// Main shell ViewModel coordinating document tabs, dockable panels, navigation, and Stage 1 commands.
+/// Main shell ViewModel coordinating document tabs, PDFium rendering, navigation, zoom/pan, and dockable panels.
 /// </summary>
-public sealed partial class MainViewModel : ObservableObject
+public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly IDocumentService _documentService;
     private readonly IFileDialogService _fileDialogService;
+    private readonly IPasswordPromptService _passwordPrompt;
+    private readonly IUserNotificationService _notifications;
     private readonly IWorkspaceLogService _log;
 
     public MainViewModel(
         IDocumentService documentService,
         IFileDialogService fileDialogService,
+        IPasswordPromptService passwordPrompt,
+        IUserNotificationService notifications,
         IWorkspaceLogService log)
     {
         _documentService = documentService;
         _fileDialogService = fileDialogService;
+        _passwordPrompt = passwordPrompt;
+        _notifications = notifications;
         _log = log;
 
         LeftPanels =
@@ -41,17 +47,26 @@ public sealed partial class MainViewModel : ObservableObject
     public PropertiesPanelViewModel PropertiesPanel { get; } = new();
     public MarkupsListPanelViewModel MarkupsListPanel { get; } = new();
 
+    public event Action<int>? ScrollToPageRequested;
+    public event Func<(double Width, double Height)>? ViewportSizeRequested;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOpenDocument))]
     [NotifyPropertyChangedFor(nameof(StatusPageText))]
     [NotifyPropertyChangedFor(nameof(StatusZoomText))]
+    [NotifyPropertyChangedFor(nameof(StatusDimensionsText))]
     [NotifyPropertyChangedFor(nameof(StatusDocumentInfo))]
     [NotifyCanExecuteChangedFor(nameof(CloseActiveTabCommand))]
     [NotifyCanExecuteChangedFor(nameof(ZoomInCommand))]
     [NotifyCanExecuteChangedFor(nameof(ZoomOutCommand))]
     [NotifyCanExecuteChangedFor(nameof(ResetZoomCommand))]
+    [NotifyCanExecuteChangedFor(nameof(FitPageCommand))]
+    [NotifyCanExecuteChangedFor(nameof(FitWidthCommand))]
+    [NotifyCanExecuteChangedFor(nameof(FirstPageCommand))]
     [NotifyCanExecuteChangedFor(nameof(PreviousPageCommand))]
     [NotifyCanExecuteChangedFor(nameof(NextPageCommand))]
+    [NotifyCanExecuteChangedFor(nameof(LastPageCommand))]
+    [NotifyCanExecuteChangedFor(nameof(GoToPageCommand))]
     [NotifyCanExecuteChangedFor(nameof(RotateClockwiseCommand))]
     private DocumentTabViewModel? _selectedTab;
 
@@ -68,17 +83,21 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _isBottomPanelVisible = true;
 
     [ObservableProperty]
+    private bool _isDocumentLoading;
+
+    [ObservableProperty]
     private string _activeCursorTool = "Select";
 
     [ObservableProperty]
-    private string _statusMessage = "Ready — Stage 1 Shell (Open a PDF via File > Open or Ctrl+O)";
+    private string _statusMessage = "Ready — Open a PDF via File > Open or Ctrl+O";
 
     public bool HasOpenDocument => SelectedTab is not null;
     public string StatusPageText => SelectedTab?.PageStatusText ?? "No Document";
     public string StatusZoomText => SelectedTab?.ZoomText ?? "—";
+    public string StatusDimensionsText => SelectedTab?.CurrentPageDimensionsText ?? "—";
     public string StatusDocumentInfo => SelectedTab is null
         ? "No PDF loaded"
-        : $"{SelectedTab.FileName}  |  {SelectedTab.FileSizeDisplay}  |  Rotation {SelectedTab.RotationText}";
+        : $"{SelectedTab.FileName}  |  {SelectedTab.FileSizeDisplay}  |  {SelectedTab.RotationText}";
 
     partial void OnSelectedTabChanged(DocumentTabViewModel? oldValue, DocumentTabViewModel? newValue)
     {
@@ -97,27 +116,20 @@ public sealed partial class MainViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(StatusPageText));
         OnPropertyChanged(nameof(StatusZoomText));
+        OnPropertyChanged(nameof(StatusDimensionsText));
         OnPropertyChanged(nameof(StatusDocumentInfo));
     }
 
     [RelayCommand]
     private async Task OpenDocumentAsync()
     {
-        try
+        var path = _fileDialogService.ShowOpenPdfDialog();
+        if (string.IsNullOrWhiteSpace(path))
         {
-            var path = _fileDialogService.ShowOpenPdfDialog();
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                return;
-            }
+            return;
+        }
 
-            await OpenFilePathAsync(path);
-        }
-        catch (Exception ex)
-        {
-            _log.Error("Failed to open PDF document.", ex);
-            StatusMessage = $"Error opening file: {ex.Message}";
-        }
+        await OpenFilePathAsync(path);
     }
 
     public async Task OpenFilePathAsync(string filePath)
@@ -128,40 +140,71 @@ public sealed partial class MainViewModel : ObservableObject
         if (existing is not null)
         {
             SelectedTab = existing;
-            StatusMessage = $"Switched to already-open tab: {existing.FileName}";
+            StatusMessage = $"Switched to tab: {existing.FileName}";
             return;
         }
 
-        var model = await _documentService.OpenDocumentAsync(filePath);
-        var tabVm = new DocumentTabViewModel(model);
-        OpenTabs.Add(tabVm);
-        SelectedTab = tabVm;
-        StatusMessage = $"Opened '{tabVm.FileName}' (Stage 1 metadata placeholder — rendering in Stage 2)";
+        IsDocumentLoading = true;
+        StatusMessage = $"Loading '{Path.GetFileName(filePath)}'...";
+
+        try
+        {
+            string? password = null;
+            var isRetry = false;
+
+            while (true)
+            {
+                try
+                {
+                    var model = await _documentService.OpenDocumentAsync(filePath, password);
+                    var tabVm = new DocumentTabViewModel(model);
+                    OpenTabs.Add(tabVm);
+                    SelectedTab = tabVm;
+                    StatusMessage = $"Opened '{tabVm.FileName}' ({tabVm.TotalPages} {(tabVm.TotalPages == 1 ? "page" : "pages")})";
+                    return;
+                }
+                catch (PdfOpenException ex) when (ex.ErrorKind is PdfErrorKind.PasswordRequired or PdfErrorKind.IncorrectPassword)
+                {
+                    password = _passwordPrompt.PromptForPassword(Path.GetFileName(filePath), isRetry);
+                    if (password is null)
+                    {
+                        StatusMessage = "Password entry cancelled.";
+                        return;
+                    }
+                    isRetry = true;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Error($"Failed to open PDF '{filePath}'.", ex);
+            StatusMessage = $"Error opening file: {ex.Message}";
+            _notifications.ShowError("Unable to Open PDF", ex.Message);
+        }
+        finally
+        {
+            IsDocumentLoading = false;
+        }
     }
 
     [RelayCommand]
     private void CloseTab(DocumentTabViewModel? tab)
     {
-        if (tab is null)
-        {
-            return;
-        }
+        if (tab is null) return;
 
         var index = OpenTabs.IndexOf(tab);
-        if (index < 0)
-        {
-            return;
-        }
+        if (index < 0) return;
 
         OpenTabs.RemoveAt(index);
-        _log.Info($"Closed tab '{tab.FileName}'.");
-
         if (ReferenceEquals(SelectedTab, tab))
         {
             SelectedTab = OpenTabs.Count == 0
                 ? null
                 : OpenTabs[Math.Min(index, OpenTabs.Count - 1)];
         }
+
+        tab.Dispose();
+        _log.Info($"Closed and disposed tab '{tab.FileName}'.");
 
         StatusMessage = SelectedTab is null
             ? "All documents closed"
@@ -175,52 +218,110 @@ public sealed partial class MainViewModel : ObservableObject
     private void ZoomIn()
     {
         if (SelectedTab is null) return;
-        SelectedTab.ZoomPercent = Math.Min(800.0, Math.Round(SelectedTab.ZoomPercent * 1.25));
-        StatusMessage = $"Zoom set to {SelectedTab.ZoomText}";
+        SetZoom(SelectedTab.ZoomPercent * 1.25);
     }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
     private void ZoomOut()
     {
         if (SelectedTab is null) return;
-        SelectedTab.ZoomPercent = Math.Max(10.0, Math.Round(SelectedTab.ZoomPercent / 1.25));
-        StatusMessage = $"Zoom set to {SelectedTab.ZoomText}";
+        SetZoom(SelectedTab.ZoomPercent / 1.25);
     }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
-    private void ResetZoom()
+    private void ResetZoom() => SetZoom(100.0);
+
+    public void SetZoom(double newZoomPercent)
     {
         if (SelectedTab is null) return;
-        SelectedTab.ZoomPercent = 100.0;
-        StatusMessage = "Zoom reset to 100%";
+        SelectedTab.CancelPendingRenders();
+        SelectedTab.ZoomPercent = Math.Clamp(Math.Round(newZoomPercent, 1), 10.0, 800.0);
+        StatusMessage = $"Zoom: {SelectedTab.ZoomText}";
     }
+
+    [RelayCommand(CanExecute = nameof(HasOpenDocument))]
+    private void FitPage()
+    {
+        if (SelectedTab is null || ViewportSizeRequested is null) return;
+        var (vw, vh) = ViewportSizeRequested.Invoke();
+        if (vw <= 40 || vh <= 40) return;
+
+        var page = SelectedTab.Pages[Math.Clamp(SelectedTab.CurrentPage - 1, 0, SelectedTab.Pages.Count - 1)];
+        var swap = (SelectedTab.RotationDegrees % 180) != 0;
+        var wDip = (swap ? page.Info.HeightPoints : page.Info.WidthPoints) * (96.0 / 72.0);
+        var hDip = (swap ? page.Info.WidthPoints : page.Info.HeightPoints) * (96.0 / 72.0);
+
+        var scale = Math.Min((vw - 48) / wDip, (vh - 48) / hDip);
+        SetZoom(scale * 100.0);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasOpenDocument))]
+    private void FitWidth()
+    {
+        if (SelectedTab is null || ViewportSizeRequested is null) return;
+        var (vw, _) = ViewportSizeRequested.Invoke();
+        if (vw <= 40) return;
+
+        var page = SelectedTab.Pages[Math.Clamp(SelectedTab.CurrentPage - 1, 0, SelectedTab.Pages.Count - 1)];
+        var swap = (SelectedTab.RotationDegrees % 180) != 0;
+        var wDip = (swap ? page.Info.HeightPoints : page.Info.WidthPoints) * (96.0 / 72.0);
+
+        var scale = (vw - 48) / wDip;
+        SetZoom(scale * 100.0);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasOpenDocument))]
+    private void FirstPage() => NavigateToPage(1);
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
     private void PreviousPage()
     {
         if (SelectedTab is null) return;
-        if (SelectedTab.CurrentPage > 1)
-        {
-            SelectedTab.CurrentPage--;
-        }
-        StatusMessage = SelectedTab.PageStatusText;
+        NavigateToPage(SelectedTab.CurrentPage - 1);
     }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
     private void NextPage()
     {
         if (SelectedTab is null) return;
-        if (SelectedTab.CurrentPage < SelectedTab.TotalPages)
+        NavigateToPage(SelectedTab.CurrentPage + 1);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasOpenDocument))]
+    private void LastPage()
+    {
+        if (SelectedTab is null) return;
+        NavigateToPage(SelectedTab.TotalPages);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasOpenDocument))]
+    private void GoToPage(string? pageText)
+    {
+        if (SelectedTab is null) return;
+        if (int.TryParse(pageText ?? SelectedTab.PageNumberInput, out var page))
         {
-            SelectedTab.CurrentPage++;
+            NavigateToPage(page);
         }
+        else
+        {
+            SelectedTab.PageNumberInput = SelectedTab.CurrentPage.ToString();
+        }
+    }
+
+    public void NavigateToPage(int pageNumber)
+    {
+        if (SelectedTab is null) return;
+        var clamped = Math.Clamp(pageNumber, 1, SelectedTab.TotalPages);
+        SelectedTab.CurrentPage = clamped;
         StatusMessage = SelectedTab.PageStatusText;
+        ScrollToPageRequested?.Invoke(clamped - 1);
     }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]
     private void RotateClockwise()
     {
         if (SelectedTab is null) return;
+        SelectedTab.CancelPendingRenders();
         SelectedTab.RotationDegrees = (SelectedTab.RotationDegrees + 90) % 360;
         StatusMessage = $"Page rotation: {SelectedTab.RotationText}";
     }
@@ -261,7 +362,16 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ShowPlaceholderNotice(string featureName)
     {
-        StatusMessage = $"[{featureName}] is a Stage 2+ placeholder and is not implemented in Stage 1.";
+        StatusMessage = $"[{featureName}] is a Stage 3+ placeholder and is not implemented in Stage 2.";
         _log.Info($"Placeholder command invoked: {featureName}");
+    }
+
+    public void Dispose()
+    {
+        foreach (var tab in OpenTabs)
+        {
+            tab.Dispose();
+        }
+        OpenTabs.Clear();
     }
 }

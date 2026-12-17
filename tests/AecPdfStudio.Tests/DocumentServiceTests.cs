@@ -1,3 +1,4 @@
+using AecPdfStudio.Core.Models;
 using AecPdfStudio.Core.Services;
 using Shouldly;
 
@@ -15,35 +16,26 @@ public sealed class DocumentServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task OpenDocumentAsync_ValidPdfHeader_ReturnsMetadataModel()
+    public async Task OpenDocumentAsync_ValidPdf_ReturnsSessionMetadata()
     {
         var path = Path.Combine(_tempDir, "valid.pdf");
         await File.WriteAllTextAsync(path, "%PDF-1.4\n%%EOF");
-        var service = new DocumentService(_log);
+        var service = new DocumentService(new StubPdfEngineService(pageCount: 3), _log);
 
-        var model = await service.OpenDocumentAsync(path);
+        using var model = await service.OpenDocumentAsync(path);
 
         model.FileName.ShouldBe("valid.pdf");
         model.FilePath.ShouldBe(path);
         model.FileSizeBytes.ShouldBeGreaterThan(0);
         model.CurrentPage.ShouldBe(1);
+        model.TotalPages.ShouldBe(3);
         model.ZoomPercent.ShouldBe(100.0);
-    }
-
-    [Fact]
-    public async Task OpenDocumentAsync_InvalidHeader_ThrowsInvalidDataException()
-    {
-        var path = Path.Combine(_tempDir, "not_a_pdf.pdf");
-        await File.WriteAllTextAsync(path, "HELLO WORLD");
-        var service = new DocumentService(_log);
-
-        await Should.ThrowAsync<InvalidDataException>(() => service.OpenDocumentAsync(path));
     }
 
     [Fact]
     public async Task OpenDocumentAsync_MissingFile_ThrowsFileNotFoundException()
     {
-        var service = new DocumentService(_log);
+        var service = new DocumentService(new StubPdfEngineService(1), _log);
         await Should.ThrowAsync<FileNotFoundException>(() => service.OpenDocumentAsync(Path.Combine(_tempDir, "missing.pdf")));
     }
 
@@ -53,6 +45,30 @@ public sealed class DocumentServiceTests : IDisposable
         {
             Directory.Delete(_tempDir, recursive: true);
         }
+    }
+
+    private sealed class StubPdfEngineService(int pageCount) : IPdfEngineService
+    {
+        public Task<IPdfDocumentSession> OpenDocumentAsync(string filePath, string? password = null, CancellationToken cancellationToken = default)
+        {
+            var pages = Enumerable.Range(0, pageCount).Select(i => new PdfPageInfo(i, 612, 792)).ToList();
+            return Task.FromResult<IPdfDocumentSession>(new StubSession(filePath, pages));
+        }
+        public void Dispose() { }
+    }
+
+    private sealed class StubSession(string filePath, IReadOnlyList<PdfPageInfo> pages) : IPdfDocumentSession
+    {
+        public string FilePath => filePath;
+        public int PageCount => pages.Count;
+        public IReadOnlyList<PdfPageInfo> Pages => pages;
+        public string? Title => "Test";
+        public string? Author => "UnitTest";
+        public string? Subject => null;
+        public string? Creator => null;
+        public Task<RenderedPageBitmap> RenderPageAsync(int pageIndex, int widthPx, int heightPx, int rotationSteps, CancellationToken cancellationToken = default)
+            => Task.FromResult(new RenderedPageBitmap(widthPx, heightPx, widthPx * 4, new byte[widthPx * heightPx * 4]));
+        public void Dispose() { }
     }
 
     private sealed class TestLogService : IWorkspaceLogService

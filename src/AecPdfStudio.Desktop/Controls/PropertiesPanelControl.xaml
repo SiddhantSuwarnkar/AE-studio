@@ -1,0 +1,87 @@
+<UserControl x:Class="AecPdfStudio.Desktop.Controls.PropertiesPanelControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource PanelSurfaceBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="28" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="{StaticResource PanelHeaderBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="10,0">
+            <TextBlock Text="Properties"
+                       VerticalAlignment="Center"
+                       FontWeight="SemiBold"
+                       FontSize="12"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+        </Border>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="12">
+            <StackPanel>
+                <TextBlock Text="DOCUMENT INFORMATION"
+                           FontSize="10.5"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           Margin="0,0,0,8" />
+
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="72" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="File:" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3" />
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedTab.FileName, FallbackValue='—'}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,3" />
+
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Pages:" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedTab.TotalPages, FallbackValue='—'}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,3" />
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Size:" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedTab.CurrentPageDimensionsText, FallbackValue='—'}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,3" />
+
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Title:" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3" />
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SelectedTab.Title, TargetNullValue='—', FallbackValue='—'}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,3" />
+
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Author:" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3" />
+                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding SelectedTab.Author, TargetNullValue='—', FallbackValue='—'}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,3" />
+
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Creator:" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3" />
+                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding SelectedTab.Creator, TargetNullValue='—', FallbackValue='—'}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,3" />
+
+                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Disk:" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3" />
+                    <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding SelectedTab.FileSizeDisplay, FallbackValue='—'}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,3" />
+                </Grid>
+
+                <Border Background="{StaticResource PlaceholderBadgeBrush}"
+                        BorderBrush="#35568F"
+                        BorderThickness="1"
+                        Padding="8,6">
+                    <StackPanel>
+                        <TextBlock Text="Markup Properties (Stage 3)"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="#82B1FF" />
+                        <TextBlock Text="Stroke, fill, opacity, line width, font, author, subject, and layer properties will appear here when markups are added in Stage 3."
+                                   TextWrapping="Wrap"
+                                   Margin="0,4,0,0"
+                                   FontSize="11"
+                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

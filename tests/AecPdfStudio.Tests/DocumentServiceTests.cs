@@ -54,6 +54,8 @@ public sealed class DocumentServiceTests : IDisposable
             var pages = Enumerable.Range(0, pageCount).Select(i => new PdfPageInfo(i, 612, 792)).ToList();
             return Task.FromResult<IPdfDocumentSession>(new StubSession(filePath, pages));
         }
+        public Task<IPdfDocumentSession> OpenMemoryDocumentAsync(byte[] pdfBytes, string? password = null, CancellationToken cancellationToken = default)
+            => OpenDocumentAsync("memory.pdf", password, cancellationToken);
         public Task FlattenDocumentAsync(string sourcePath, string targetPath, CancellationToken cancellationToken = default)
             => Task.CompletedTask;
         public void Dispose() { }
@@ -72,6 +74,16 @@ public sealed class DocumentServiceTests : IDisposable
             => Task.FromResult(new RenderedPageBitmap(widthPx, heightPx, widthPx * 4, new byte[widthPx * heightPx * 4]));
         public Task<IReadOnlyList<TextSearchResult>> SearchTextAsync(string query, bool matchCase = false, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<TextSearchResult>>([]);
+        public Task<IReadOnlyList<PdfRect>> GetTextQuadsInRectAsync(int pageIndex, PdfRect selectionRectPdf, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<PdfRect>>([]);
+        public Task ApplyLayerVisibilityAsync(IReadOnlyList<PdfLayerModel> layers, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+        public Task SuppressAnnotationInRenderAsync(int pageIndex, string annotationId, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+        public Task SetAnnotationHiddenInRenderAsync(int pageIndex, string annotationId, bool hidden, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+        public Task SetAnnotationsHiddenInRenderBatchAsync(IReadOnlyDictionary<(int PageIndex, string AnnotationId), bool> hiddenStates, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
         public void Dispose() { }
     }
 
@@ -85,6 +97,8 @@ public sealed class DocumentServiceTests : IDisposable
             => Task.CompletedTask;
         public Task ExportMarkupSummaryPdfAsync(string pdfPath, string documentName, IReadOnlyList<AnnotationModel> annotations, CancellationToken cancellationToken = default)
             => Task.CompletedTask;
+        public Task<byte[]> BuildLayerFilteredPdfBytesAsync(string sourcePath, string? password, IReadOnlyList<AnnotationModel> annotations, IReadOnlyList<PdfLayerModel> layers, bool forPrint, bool forExport, CancellationToken ct = default)
+            => Task.FromResult(Array.Empty<byte>());
     }
 
     private sealed class TestLogService : IWorkspaceLogService

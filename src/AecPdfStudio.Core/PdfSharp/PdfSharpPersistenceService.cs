@@ -31,7 +31,10 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
 
             var layers = ReadLayers(doc, out var ocgRefToLayer);
             var annotations = ReadAnnotations(doc, ocgRefToLayer);
-            return new PdfLoadedReviewData(annotations, layers);
+            var pageLabels = ReadPageLabels(doc);
+            var threeDNodes = Read3DNodes(doc);
+            var jsEntries = ReadJavaScriptEntries(doc);
+            return new PdfLoadedReviewData(annotations, layers, pageLabels, threeDNodes, jsEntries);
         }, ct);
     }
 
@@ -68,6 +71,68 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         }, ct);
     }
 
+    public Task<byte[]> BuildLayerFilteredPdfBytesAsync(
+        string sourcePath,
+        string? password,
+        IReadOnlyList<AnnotationModel> annotations,
+        IReadOnlyList<PdfLayerModel> layers,
+        bool forPrint,
+        bool forExport,
+        CancellationToken ct = default)
+    {
+        return Task.Run(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            using var doc = string.IsNullOrEmpty(password)
+                ? PdfReader.Open(sourcePath, PdfDocumentOpenMode.Modify)
+                : PdfReader.Open(sourcePath, password, PdfDocumentOpenMode.Modify);
+
+            var effectiveLayers = layers.Select(l => new PdfLayerModel
+            {
+                Id = l.Id,
+                Name = l.Name,
+                IsVisible = forPrint ? l.AllowPrint : (forExport ? l.AllowExport : l.IsVisible),
+                IsLocked = l.IsLocked,
+                AllowPrint = l.AllowPrint,
+                AllowExport = l.AllowExport,
+                ParentId = l.ParentId,
+                PdfObjectNumber = l.PdfObjectNumber
+            }).ToList();
+
+            var disabledIds = effectiveLayers
+                .Where(l => !l.IsVisible)
+                .Select(l => l.Id)
+                .ToHashSet(StringComparer.Ordinal);
+
+            var filteredAnnots = annotations
+                .Where(a => string.IsNullOrEmpty(a.LayerId) || !disabledIds.Contains(a.LayerId))
+                .ToList();
+
+            var layerDicts = WriteLayers(doc, effectiveLayers);
+            WriteAnnotations(doc, filteredAnnots, layerDicts);
+
+            using var ms = new MemoryStream();
+            doc.Save(ms, closeStream: false);
+            return ms.ToArray();
+        }, ct);
+    }
+
+    internal static byte[] BuildOcgVisibilityPdfBytes(
+        string sourcePath,
+        string? password,
+        IReadOnlyList<PdfLayerModel> layers)
+    {
+        using var doc = string.IsNullOrEmpty(password)
+            ? PdfReader.Open(sourcePath, PdfDocumentOpenMode.Modify)
+            : PdfReader.Open(sourcePath, password, PdfDocumentOpenMode.Modify);
+
+        WriteLayers(doc, layers);
+
+        using var ms = new MemoryStream();
+        doc.Save(ms, closeStream: false);
+        return ms.ToArray();
+    }
+
     public async Task ExportMarkupsCsvAsync(string targetCsvPath, IReadOnlyList<AnnotationModel> annotations, CancellationToken ct = default)
     {
         var customKeys = annotations
@@ -94,7 +159,7 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
                 (a.PageIndex + 1).ToString(CultureInfo.InvariantCulture),
                 a.Contents,
                 a.Author,
-                a.ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                (a.ModifiedUtc ?? a.CreatedUtc)?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? string.Empty,
                 a.Status,
                 a.Style.StrokeColorHex,
                 a.LayerName,
@@ -218,7 +283,8 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
                 IsVisible = !offRefs.Contains(pdfRef),
                 IsLocked = lockedRefs.Contains(pdfRef),
                 AllowPrint = allowPrint,
-                AllowExport = allowExport
+                AllowExport = allowExport,
+                PdfObjectNumber = pdfRef.ObjectNumber
             };
 
             layers.Add(layer);
@@ -239,33 +305,49 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
             return map;
         }
 
+        var existingOcProps = catalog.Elements.GetDictionary("/OCProperties");
+        var existingOcgs = existingOcProps?.Elements.GetArray("/OCGs");
+        var existingByObjNum = new Dictionary<int, PdfDictionary>();
+        if (existingOcgs is not null)
+        {
+            foreach (var item in existingOcgs.Elements)
+            {
+                if (item is PdfReference r && r.Value is PdfDictionary d)
+                    existingByObjNum[r.ObjectNumber] = d;
+            }
+        }
+
         var ocgsArray = new PdfArray(doc);
         var onArray = new PdfArray(doc);
         var offArray = new PdfArray(doc);
         var lockedArray = new PdfArray(doc);
-        var orderArray = new PdfArray(doc);
+        var activeRefs = new HashSet<PdfReference>();
+        var newRefs = new List<PdfReference>();
 
         foreach (var layer in layers)
         {
-            var ocgDict = new PdfDictionary(doc);
-            ocgDict.Elements["/Type"] = new PdfName("/OCG");
-            ocgDict.Elements["/Name"] = new PdfString(layer.Name);
-
-            var usage = new PdfDictionary(doc);
-            var printDict = new PdfDictionary(doc);
-            printDict.Elements["/PrintState"] = new PdfName(layer.AllowPrint ? "/ON" : "/OFF");
-            usage.Elements["/Print"] = printDict;
-
-            var exportDict = new PdfDictionary(doc);
-            exportDict.Elements["/ExportState"] = new PdfName(layer.AllowExport ? "/ON" : "/OFF");
-            usage.Elements["/Export"] = exportDict;
-
-            ocgDict.Elements["/Usage"] = usage;
-            doc.Internals.AddObject(ocgDict);
+            PdfDictionary ocgDict;
+            if (layer.PdfObjectNumber.HasValue &&
+                existingByObjNum.TryGetValue(layer.PdfObjectNumber.Value, out var existingOcg))
+            {
+                ocgDict = existingOcg;
+                ocgDict.Elements["/Name"] = new PdfString(layer.Name);
+                UpdateOcgUsage(doc, ocgDict, layer);
+            }
+            else
+            {
+                ocgDict = new PdfDictionary(doc);
+                ocgDict.Elements["/Type"] = new PdfName("/OCG");
+                ocgDict.Elements["/Name"] = new PdfString(layer.Name);
+                UpdateOcgUsage(doc, ocgDict, layer);
+                doc.Internals.AddObject(ocgDict);
+                layer.PdfObjectNumber = ocgDict.Reference!.ObjectNumber;
+                newRefs.Add(ocgDict.Reference!);
+            }
 
             var ocgRef = ocgDict.Reference!;
+            activeRefs.Add(ocgRef);
             ocgsArray.Elements.Add(ocgRef);
-            orderArray.Elements.Add(ocgRef);
             if (layer.IsVisible) onArray.Elements.Add(ocgRef);
             else offArray.Elements.Add(ocgRef);
             if (layer.IsLocked) lockedArray.Elements.Add(ocgRef);
@@ -273,19 +355,64 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
             map[layer.Id] = ocgDict;
         }
 
-        var dDict = new PdfDictionary(doc);
-        dDict.Elements["/BaseState"] = new PdfName("/ON");
+        var ocProps = existingOcProps ?? new PdfDictionary(doc);
+        ocProps.Elements["/OCGs"] = ocgsArray;
+
+        var dDict = ocProps.Elements.GetDictionary("/D") ?? new PdfDictionary(doc);
+        if (!dDict.Elements.ContainsKey("/BaseState"))
+            dDict.Elements["/BaseState"] = new PdfName("/ON");
         dDict.Elements["/ON"] = onArray;
         dDict.Elements["/OFF"] = offArray;
         dDict.Elements["/Locked"] = lockedArray;
-        dDict.Elements["/Order"] = orderArray;
 
-        var ocProps = new PdfDictionary(doc);
-        ocProps.Elements["/OCGs"] = ocgsArray;
+        var existingOrder = dDict.Elements.GetArray("/Order");
+        if (existingOrder is not null)
+        {
+            PruneOrderArray(existingOrder, activeRefs);
+            foreach (var nr in newRefs) existingOrder.Elements.Add(nr);
+        }
+        else
+        {
+            var orderArray = new PdfArray(doc);
+            foreach (var el in ocgsArray.Elements) orderArray.Elements.Add(el);
+            dDict.Elements["/Order"] = orderArray;
+        }
+
         ocProps.Elements["/D"] = dDict;
         catalog.Elements["/OCProperties"] = ocProps;
 
         return map;
+    }
+
+    private static void UpdateOcgUsage(PdfDocument doc, PdfDictionary ocgDict, PdfLayerModel layer)
+    {
+        var usage = ocgDict.Elements.GetDictionary("/Usage") ?? new PdfDictionary(doc);
+        var printDict = usage.Elements.GetDictionary("/Print") ?? new PdfDictionary(doc);
+        printDict.Elements["/PrintState"] = new PdfName(layer.AllowPrint ? "/ON" : "/OFF");
+        usage.Elements["/Print"] = printDict;
+
+        var exportDict = usage.Elements.GetDictionary("/Export") ?? new PdfDictionary(doc);
+        exportDict.Elements["/ExportState"] = new PdfName(layer.AllowExport ? "/ON" : "/OFF");
+        usage.Elements["/Export"] = exportDict;
+
+        ocgDict.Elements["/Usage"] = usage;
+    }
+
+    private static void PruneOrderArray(PdfArray orderArray, HashSet<PdfReference> activeRefs)
+    {
+        for (var i = orderArray.Elements.Count - 1; i >= 0; i--)
+        {
+            var el = orderArray.Elements[i];
+            if (el is PdfReference r)
+            {
+                if (!activeRefs.Contains(r))
+                    orderArray.Elements.RemoveAt(i);
+            }
+            else if (el is PdfArray sub)
+            {
+                PruneOrderArray(sub, activeRefs);
+            }
+        }
     }
 
     private static List<AnnotationModel> ReadAnnotations(PdfDocument doc, Dictionary<PdfReference, PdfLayerModel> refMap)
@@ -297,16 +424,125 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
             var annots = page.Elements.GetArray("/Annots");
             if (annots is null) continue;
 
+            var popupsByRef = new Dictionary<PdfReference, PdfDictionary>();
+            var popupsByParentRef = new Dictionary<PdfReference, PdfDictionary>();
+            var primaryByRef = new Dictionary<PdfReference, AnnotationModel>();
+            var primaryByNm = new Dictionary<string, AnnotationModel>(StringComparer.Ordinal);
+            var replyDicts = new List<(PdfDictionary Dict, PdfReference? Ref)>();
+            var groupChildren = new List<(AnnotationModel Child, PdfReference? IrtRef, string? IrtNm)>();
+
             foreach (var item in annots.Elements)
             {
-                var dict = (item as PdfReference)?.Value as PdfDictionary ?? item as PdfDictionary;
+                var pdfRef = item as PdfReference;
+                var dict = pdfRef?.Value as PdfDictionary ?? item as PdfDictionary;
+                if (dict is null) continue;
+                if (dict.Elements.GetName("/Subtype") == "/Popup")
+                {
+                    if (pdfRef is not null) popupsByRef[pdfRef] = dict;
+                    if (dict.Elements["/Parent"] is PdfReference parentRef)
+                        popupsByParentRef[parentRef] = dict;
+                }
+            }
+
+            foreach (var item in annots.Elements)
+            {
+                var pdfRef = item as PdfReference;
+                var dict = pdfRef?.Value as PdfDictionary ?? item as PdfDictionary;
                 if (dict is null) continue;
 
                 var pdfSubtype = dict.Elements.GetName("/Subtype");
-                if (pdfSubtype is "/Link" or "/Widget" or "/Popup") continue;
+                if (pdfSubtype is "/Popup" or "/Link" or "/Widget") continue;
 
-                var model = ParseAnnotationDict(dict, p, refMap);
-                if (model is not null) result.Add(model);
+                if (dict.Elements.ContainsKey("/IRT"))
+                {
+                    var rtName = dict.Elements.GetName("/RT");
+                    if (!string.Equals(rtName, "/Group", StringComparison.OrdinalIgnoreCase))
+                    {
+                        replyDicts.Add((dict, pdfRef));
+                        continue;
+                    }
+                }
+
+                var model = ParseAnnotationDict(dict, p, refMap, pdfRef?.ObjectNumber);
+                if (model is null) continue;
+
+                if (dict.Elements.ContainsKey("/IRT"))
+                {
+                    var irtRef = dict.Elements["/IRT"] as PdfReference;
+                    var irtStr = irtRef is null && dict.Elements["/IRT"] is PdfString ps ? ps.Value : null;
+                    groupChildren.Add((model, irtRef, irtStr));
+                }
+
+                // Link /Popup if present via /Popup or /Parent
+                PdfDictionary? popupDict = null;
+                if (dict.Elements["/Popup"] is PdfReference popRef && popupsByRef.TryGetValue(popRef, out var p1))
+                    popupDict = p1;
+                else if (pdfRef is not null && popupsByParentRef.TryGetValue(pdfRef, out var p2))
+                    popupDict = p2;
+
+                if (popupDict is not null)
+                {
+                    model.HasPopup = true;
+                    model.IsPopupOpen = popupDict.Elements.GetBoolean("/Open");
+                    var pr = popupDict.Elements.GetArray("/Rect");
+                    if (pr is { Elements.Count: >= 4 })
+                        model.PopupBoundsPdf = NormalizeRect(GetNum(pr, 0), GetNum(pr, 1), GetNum(pr, 2), GetNum(pr, 3));
+                }
+
+                result.Add(model);
+                if (pdfRef is not null) primaryByRef[pdfRef] = model;
+                if (!string.IsNullOrEmpty(model.Id)) primaryByNm[model.Id] = model;
+            }
+
+            // Second pass: attach /IRT replies (or preserve as standalone if parent not found)
+            foreach (var (rDict, rRef) in replyDicts)
+            {
+                AnnotationModel? parent = null;
+                if (rDict.Elements["/IRT"] is PdfReference irtRef && primaryByRef.TryGetValue(irtRef, out var foundByRef))
+                {
+                    parent = foundByRef;
+                }
+                else
+                {
+                    var irtStr = rDict.Elements.GetString("/IRT");
+                    if (!string.IsNullOrEmpty(irtStr) && primaryByNm.TryGetValue(irtStr, out var foundByNm))
+                        parent = foundByNm;
+                }
+
+                if (parent is not null)
+                {
+                    var rt = rDict.Elements.GetName("/RT").TrimStart('/');
+                    parent.Replies.Add(new AnnotationReply
+                    {
+                        Id = string.IsNullOrWhiteSpace(rDict.Elements.GetString("/NM")) ? Guid.NewGuid().ToString("N") : rDict.Elements.GetString("/NM"),
+                        Author = rDict.Elements.GetString("/T") ?? string.Empty,
+                        Contents = rDict.Elements.GetString("/Contents") ?? string.Empty,
+                        CreatedUtc = ParsePdfDate(rDict.Elements.GetString("/CreationDate")),
+                        ModifiedUtc = ParsePdfDate(rDict.Elements.GetString("/M")),
+                        ReplyType = string.IsNullOrWhiteSpace(rt) ? "R" : rt
+                    });
+                }
+                else
+                {
+                    var standalone = ParseAnnotationDict(rDict, p, refMap, rRef?.ObjectNumber);
+                    if (standalone is not null) result.Add(standalone);
+                }
+            }
+
+            // Link /RT /Group children to their parent with a shared GroupId
+            foreach (var (child, irtRef, irtNm) in groupChildren)
+            {
+                AnnotationModel? parent = null;
+                if (irtRef is not null && primaryByRef.TryGetValue(irtRef, out var pByRef))
+                    parent = pByRef;
+                else if (!string.IsNullOrEmpty(irtNm) && primaryByNm.TryGetValue(irtNm, out var pByNm))
+                    parent = pByNm;
+
+                if (parent is not null)
+                {
+                    parent.GroupId ??= parent.Id;
+                    child.GroupId = parent.GroupId;
+                }
             }
         }
         return result;
@@ -315,7 +551,8 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
     private static AnnotationModel? ParseAnnotationDict(
         PdfDictionary dict,
         int pageIndex,
-        Dictionary<PdfReference, PdfLayerModel> refMap)
+        Dictionary<PdfReference, PdfLayerModel> refMap,
+        int? pdfObjectNumber = null)
     {
         var pdfSubtype = dict.Elements.GetName("/Subtype");
         var intent = dict.Elements.GetName("/IT");
@@ -338,6 +575,20 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
             FillColorHex = ParseColorHex(dict.Elements.GetArray("/IC"), "#00000000"),
             Opacity = dict.Elements.ContainsKey("/CA") ? Math.Clamp(dict.Elements.GetReal("/CA"), 0.05, 1.0) : 1.0
         };
+
+        // Parse /DS (Default Style CSS string, e.g. "font: bold Helvetica 18pt; text-align:center; color:#FFFFFF")
+        var ds = dict.Elements.GetString("/DS");
+        if (!string.IsNullOrWhiteSpace(ds))
+        {
+            ParseDefaultStyleString(ds, style);
+        }
+
+        // Inspect /AP/N/Resources/ExtGState for /ca opacity and /BM /Multiply when /CA is absent
+        var hasAp = dict.Elements.ContainsKey("/AP");
+        if (hasAp)
+        {
+            InspectAppearanceExtGState(dict, style, hasExplicitCa: dict.Elements.ContainsKey("/CA"));
+        }
 
         var bs = dict.Elements.GetDictionary("/BS");
         if (bs is not null)
@@ -375,10 +626,30 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
             BoundsPdf = bounds,
             Style = style,
             Contents = dict.Elements.GetString("/Contents") ?? string.Empty,
-            Author = dict.Elements.GetString("/T") ?? Environment.UserName,
+            Author = dict.Elements.GetString("/T") ?? string.Empty,
             Subject = dict.Elements.GetString("/Subj") ?? subtype.Value.ToString(),
-            IsLocked = (dict.Elements.GetInteger("/F") & 128) != 0
+            CreatedUtc = ParsePdfDate(dict.Elements.GetString("/CreationDate")),
+            ModifiedUtc = ParsePdfDate(dict.Elements.GetString("/M")),
+            IsLocked = (dict.Elements.GetInteger("/F") & 128) != 0,
+            HasPdfAppearance = hasAp,
+            IsAppearanceDirty = false,
+            PdfObjectNumber = pdfObjectNumber
         };
+
+        var quads = dict.Elements.GetArray("/QuadPoints");
+        if (quads is not null)
+        {
+            for (var i = 0; i + 7 < quads.Elements.Count; i += 8)
+            {
+                var xs = new[] { GetNum(quads, i), GetNum(quads, i + 2), GetNum(quads, i + 4), GetNum(quads, i + 6) };
+                var ys = new[] { GetNum(quads, i + 1), GetNum(quads, i + 3), GetNum(quads, i + 5), GetNum(quads, i + 7) };
+                var minX = xs.Min();
+                var maxX = xs.Max();
+                var minY = ys.Min();
+                var maxY = ys.Max();
+                model.QuadRectsPdf.Add(new PdfRect(minX, minY, Math.Max(0.5, maxX - minX), Math.Max(0.5, maxY - minY)));
+            }
+        }
 
         var verts = dict.Elements.GetArray("/Vertices");
         if (verts is not null)
@@ -428,11 +699,28 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
             if (appExt.Elements.ContainsKey("/Space")) model.Space = appExt.Elements.GetString("/Space");
             if (appExt.Elements.ContainsKey("/GroupId")) model.GroupId = appExt.Elements.GetString("/GroupId");
             if (appExt.Elements.ContainsKey("/Rotation")) model.RotationDegrees = appExt.Elements.GetReal("/Rotation");
+            if (appExt.Elements.ContainsKey("/ImagePng"))
+            {
+                try { model.ImageBytesPng = Convert.FromBase64String(appExt.Elements.GetString("/ImagePng")); }
+                catch { /* ignore malformed base64 */ }
+            }
             var cols = appExt.Elements.GetDictionary("/CustomColumns");
             if (cols is not null)
             {
                 foreach (var key in cols.Elements.Keys)
                     model.CustomColumns[key.TrimStart('/')] = cols.Elements.GetString(key);
+            }
+        }
+
+        // Read Bluebeam /BSIColumnData if present on imported PDFs
+        var bsiCols = dict.Elements.GetDictionary("/BSIColumnData");
+        if (bsiCols is not null)
+        {
+            foreach (var key in bsiCols.Elements.Keys)
+            {
+                var k = key.TrimStart('/');
+                if (!model.CustomColumns.ContainsKey(k) && bsiCols.Elements[key] is PdfString ps)
+                    model.CustomColumns[k] = ps.Value;
             }
         }
 
@@ -450,14 +738,19 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         {
             var page = doc.Pages[p];
             var preserved = new List<PdfItem>();
+            var existingByObjNum = new Dictionary<int, PdfDictionary>();
             var existing = page.Elements.GetArray("/Annots");
             if (existing is not null)
             {
                 foreach (var item in existing.Elements)
                 {
-                    var d = (item as PdfReference)?.Value as PdfDictionary ?? item as PdfDictionary;
-                    var sub = d?.Elements.GetName("/Subtype");
-                    if (sub is "/Link" or "/Widget")
+                    var r = item as PdfReference;
+                    var d = r?.Value as PdfDictionary ?? item as PdfDictionary;
+                    if (d is null) continue;
+                    if (r is not null) existingByObjNum[r.ObjectNumber] = d;
+                    var sub = d.Elements.GetName("/Subtype");
+                    if (sub == "/Popup") continue; // regenerated with parent
+                    if (sub is "/Link" or "/Widget" || MapFromPdfSubtype(sub, d.Elements.GetName("/IT"), d, null) is null)
                         preserved.Add(item);
                 }
             }
@@ -469,9 +762,56 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
             {
                 foreach (var m in pageModels)
                 {
-                    var annotDict = BuildAnnotationDict(doc, m, layerDicts);
-                    doc.Internals.AddObject(annotDict);
-                    newAnnots.Elements.Add(annotDict.Reference!);
+                    PdfDictionary annotDict;
+                    if (m.PdfObjectNumber.HasValue &&
+                        existingByObjNum.TryGetValue(m.PdfObjectNumber.Value, out var origDict) &&
+                        !m.IsAppearanceDirty)
+                    {
+                        annotDict = origDict;
+                        UpdateExistingAnnotationMetadata(doc, annotDict, m, layerDicts);
+                        newAnnots.Elements.Add(annotDict.Reference!);
+                    }
+                    else
+                    {
+                        annotDict = BuildAnnotationDict(doc, m, layerDicts);
+                        doc.Internals.AddObject(annotDict);
+                        newAnnots.Elements.Add(annotDict.Reference!);
+                    }
+
+                    if (m.HasPopup)
+                    {
+                        var popupDict = new PdfDictionary(doc);
+                        popupDict.Elements["/Type"] = new PdfName("/Annot");
+                        popupDict.Elements["/Subtype"] = new PdfName("/Popup");
+                        var pr = (m.PopupBoundsPdf ?? new PdfRect(m.BoundsPdf.Right + 10, m.BoundsPdf.Top - 120, 180, 120)).Normalized();
+                        popupDict.Elements["/Rect"] = MakeRealArray(doc, pr.Left, pr.Bottom, pr.Right, pr.Top);
+                        popupDict.Elements["/Open"] = new PdfBoolean(m.IsPopupOpen);
+                        popupDict.Elements["/Parent"] = annotDict.Reference!;
+                        doc.Internals.AddObject(popupDict);
+                        annotDict.Elements["/Popup"] = popupDict.Reference!;
+                        newAnnots.Elements.Add(popupDict.Reference!);
+                    }
+
+                    foreach (var reply in m.Replies)
+                    {
+                        var replyDict = new PdfDictionary(doc);
+                        replyDict.Elements["/Type"] = new PdfName("/Annot");
+                        replyDict.Elements["/Subtype"] = new PdfName("/Text");
+                        var rect = m.BoundsPdf.Normalized();
+                        replyDict.Elements["/Rect"] = MakeRealArray(doc, rect.Left, rect.Bottom, rect.Right, rect.Top);
+                        replyDict.Elements["/NM"] = new PdfString(reply.Id);
+                        replyDict.Elements["/T"] = new PdfString(reply.Author);
+                        replyDict.Elements["/Contents"] = new PdfString(reply.Contents);
+                        if (reply.CreatedUtc.HasValue)
+                            replyDict.Elements["/CreationDate"] = new PdfString($"D:{reply.CreatedUtc.Value.ToUniversalTime():yyyyMMddHHmmss}Z");
+                        if (reply.ModifiedUtc.HasValue)
+                            replyDict.Elements["/M"] = new PdfString($"D:{reply.ModifiedUtc.Value.ToUniversalTime():yyyyMMddHHmmss}Z");
+                        replyDict.Elements["/IRT"] = annotDict.Reference!;
+                        replyDict.Elements["/RT"] = new PdfName($"/{(string.IsNullOrWhiteSpace(reply.ReplyType) ? "R" : reply.ReplyType)}");
+                        replyDict.Elements["/F"] = new PdfInteger(4);
+                        doc.Internals.AddObject(replyDict);
+                        newAnnots.Elements.Add(replyDict.Reference!);
+                    }
                 }
             }
 
@@ -497,8 +837,10 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         dict.Elements["/T"] = new PdfString(m.Author);
         dict.Elements["/Subj"] = new PdfString(string.IsNullOrEmpty(m.Subject) ? m.Subtype.ToString() : m.Subject);
         dict.Elements["/Contents"] = new PdfString(m.Contents);
-        dict.Elements["/CreationDate"] = new PdfString($"D:{m.CreatedUtc:yyyyMMddHHmmss}Z");
-        dict.Elements["/M"] = new PdfString($"D:{m.ModifiedUtc:yyyyMMddHHmmss}Z");
+        if (m.CreatedUtc.HasValue)
+            dict.Elements["/CreationDate"] = new PdfString($"D:{m.CreatedUtc.Value.ToUniversalTime():yyyyMMddHHmmss}Z");
+        if (m.ModifiedUtc.HasValue)
+            dict.Elements["/M"] = new PdfString($"D:{m.ModifiedUtc.Value.ToUniversalTime():yyyyMMddHHmmss}Z");
 
         var flags = 4; // Print
         if (m.IsLocked) flags |= 128; // Locked
@@ -584,12 +926,21 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
 
         if (AnnotationModel.IsTextMarkup(m.Subtype))
         {
-            dict.Elements["/QuadPoints"] = MakeRealArray(
-                doc,
-                rect.Left, rect.Top,
-                rect.Right, rect.Top,
-                rect.Left, rect.Bottom,
-                rect.Right, rect.Bottom);
+            var quads = m.QuadRectsPdf.Count > 0 ? m.QuadRectsPdf : [rect];
+            var qArr = new PdfArray(doc);
+            foreach (var qr in quads)
+            {
+                var nq = qr.Normalized();
+                qArr.Elements.Add(new PdfReal(nq.Left));
+                qArr.Elements.Add(new PdfReal(nq.Top));
+                qArr.Elements.Add(new PdfReal(nq.Right));
+                qArr.Elements.Add(new PdfReal(nq.Top));
+                qArr.Elements.Add(new PdfReal(nq.Left));
+                qArr.Elements.Add(new PdfReal(nq.Bottom));
+                qArr.Elements.Add(new PdfReal(nq.Right));
+                qArr.Elements.Add(new PdfReal(nq.Bottom));
+            }
+            dict.Elements["/QuadPoints"] = qArr;
         }
 
         if (m.LayerId is not null && layerDicts.TryGetValue(m.LayerId, out var ocgDict) && ocgDict.Reference is not null)
@@ -611,6 +962,8 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         appExt.Elements["/Italic"] = new PdfBoolean(m.Style.IsItalic);
         appExt.Elements["/Underline"] = new PdfBoolean(m.Style.IsUnderline);
         appExt.Elements["/LineStyle"] = new PdfString(m.Style.LineStyle.ToString());
+        if (m.ImageBytesPng is { Length: > 0 })
+            appExt.Elements["/ImagePng"] = new PdfString(Convert.ToBase64String(m.ImageBytesPng));
 
         if (m.CustomColumns.Count > 0)
         {
@@ -623,7 +976,7 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
 
         // Generate standard /AP Normal appearance stream for cross-viewer compatibility
         var apForm = BuildAppearanceStream(doc, m, rect);
-        doc.Internals.AddObject(apForm);
+        if (apForm.Reference is null) doc.Internals.AddObject(apForm);
         var apDict = new PdfDictionary(doc);
         apDict.Elements["/N"] = apForm.Reference!;
         dict.Elements["/AP"] = apDict;
@@ -646,7 +999,7 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         if (m.Subtype == AnnotationSubtype.Highlight) alpha = Math.Min(alpha, 0.45);
         gs0.Elements["/CA"] = new PdfReal(alpha);
         gs0.Elements["/ca"] = new PdfReal(alpha);
-        if (m.Subtype == AnnotationSubtype.Highlight)
+        if (m.Subtype == AnnotationSubtype.Highlight || m.Style.UseMultiplyBlend)
             gs0.Elements["/BM"] = new PdfName("/Multiply");
         extGState.Elements["/GS0"] = gs0;
         resources.Elements["/ExtGState"] = extGState;
@@ -658,6 +1011,25 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         f1.Elements["/BaseFont"] = new PdfName("/Helvetica");
         fontDict.Elements["/F1"] = f1;
         resources.Elements["/Font"] = fontDict;
+
+        if (m.Subtype == AnnotationSubtype.Image && m.ImageBytesPng is { Length: > 0 })
+        {
+            try
+            {
+                using var ms = new MemoryStream(m.ImageBytesPng, writable: false);
+                using var ximg = XImage.FromStream(ms);
+                var pdfImg = new PdfImage(doc, ximg);
+                doc.Internals.AddObject(pdfImg);
+                var xobjDict = new PdfDictionary(doc);
+                xobjDict.Elements["/Im0"] = pdfImg.Reference!;
+                resources.Elements["/XObject"] = xobjDict;
+            }
+            catch
+            {
+                // Fall back to rectangle border if image bytes cannot be decoded
+            }
+        }
+
         form.Elements["/Resources"] = resources;
 
         var (sr, sg, sb) = HexToRgb01(m.Style.StrokeColorHex);
@@ -667,6 +1039,17 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         var ops = new StringBuilder();
         ops.AppendLine("q");
         ops.AppendLine("/GS0 gs");
+        if (Math.Abs(m.RotationDegrees) > 0.01)
+        {
+            var rad = -m.RotationDegrees * Math.PI / 180.0;
+            var cos = Math.Cos(rad);
+            var sin = Math.Sin(rad);
+            var cx = rect.Left + rect.Width / 2.0;
+            var cy = rect.Bottom + rect.Height / 2.0;
+            var tx = cx - cx * cos + cy * sin;
+            var ty = cy - cx * sin - cy * cos;
+            ops.AppendLine(string.Create(CultureInfo.InvariantCulture, $"{cos:F5} {sin:F5} {-sin:F5} {cos:F5} {tx:F2} {ty:F2} cm"));
+        }
         ops.AppendLine(string.Create(CultureInfo.InvariantCulture, $"{sr:F3} {sg:F3} {sb:F3} RG {fr:F3} {fg:F3} {fb:F3} rg {m.Style.LineWidth:F2} w"));
 
         if (m.Style.LineStyle == LineStyleKind.Dashed) ops.AppendLine("[6 3] 0 d");
@@ -674,9 +1057,20 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
 
         switch (m.Subtype)
         {
+            case AnnotationSubtype.Image:
+                if (resources.Elements.ContainsKey("/XObject"))
+                {
+                    ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                        $"q {Math.Max(1, rect.Width):F2} 0 0 {Math.Max(1, rect.Height):F2} {rect.Left:F2} {rect.Bottom:F2} cm /Im0 Do Q"));
+                }
+                else
+                {
+                    ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                        $"{rect.Left:F2} {rect.Bottom:F2} {rect.Width:F2} {rect.Height:F2} re {(hasFill ? "B" : "S")}"));
+                }
+                break;
             case AnnotationSubtype.Rectangle:
             case AnnotationSubtype.Stamp:
-            case AnnotationSubtype.Image:
                 ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
                     $"{rect.Left:F2} {rect.Bottom:F2} {rect.Width:F2} {rect.Height:F2} re {(hasFill ? "B" : "S")}"));
                 if (!string.IsNullOrWhiteSpace(m.Contents) && m.Subtype == AnnotationSubtype.Stamp)
@@ -690,28 +1084,44 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
                 break;
 
             case AnnotationSubtype.Highlight:
-                ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
-                    $"{sr:F3} {sg:F3} {sb:F3} rg {rect.Left:F2} {rect.Bottom:F2} {rect.Width:F2} {rect.Height:F2} re f"));
+                foreach (var q in (m.QuadRectsPdf.Count > 0 ? m.QuadRectsPdf : [rect]))
+                {
+                    var nq = q.Normalized();
+                    ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                        $"{sr:F3} {sg:F3} {sb:F3} rg {nq.Left:F2} {nq.Bottom:F2} {nq.Width:F2} {nq.Height:F2} re f"));
+                }
                 break;
 
             case AnnotationSubtype.Underline:
-                ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
-                    $"{rect.Left:F2} {rect.Bottom + 1:F2} m {rect.Right:F2} {rect.Bottom + 1:F2} l S"));
+                foreach (var q in (m.QuadRectsPdf.Count > 0 ? m.QuadRectsPdf : [rect]))
+                {
+                    var nq = q.Normalized();
+                    ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                        $"{nq.Left:F2} {nq.Bottom + 1:F2} m {nq.Right:F2} {nq.Bottom + 1:F2} l S"));
+                }
                 break;
 
             case AnnotationSubtype.Strikeout:
-                ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
-                    $"{rect.Left:F2} {rect.Bottom + rect.Height * 0.5:F2} m {rect.Right:F2} {rect.Bottom + rect.Height * 0.5:F2} l S"));
+                foreach (var q in (m.QuadRectsPdf.Count > 0 ? m.QuadRectsPdf : [rect]))
+                {
+                    var nq = q.Normalized();
+                    ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                        $"{nq.Left:F2} {nq.Bottom + nq.Height * 0.5:F2} m {nq.Right:F2} {nq.Bottom + nq.Height * 0.5:F2} l S"));
+                }
                 break;
 
             case AnnotationSubtype.Squiggly:
-                ops.Append(string.Create(CultureInfo.InvariantCulture, $"{rect.Left:F2} {rect.Bottom + 2:F2} m "));
-                for (var x = rect.Left + 4; x <= rect.Right; x += 4)
+                foreach (var q in (m.QuadRectsPdf.Count > 0 ? m.QuadRectsPdf : [rect]))
                 {
-                    var yOff = ((int)((x - rect.Left) / 4) % 2 == 0) ? rect.Bottom + 2 : rect.Bottom + 5;
-                    ops.Append(string.Create(CultureInfo.InvariantCulture, $"{x:F2} {yOff:F2} l "));
+                    var nq = q.Normalized();
+                    ops.Append(string.Create(CultureInfo.InvariantCulture, $"{nq.Left:F2} {nq.Bottom + 2:F2} m "));
+                    for (var x = nq.Left + 4; x <= nq.Right; x += 4)
+                    {
+                        var yOff = ((int)((x - nq.Left) / 4) % 2 == 0) ? nq.Bottom + 2 : nq.Bottom + 5;
+                        ops.Append(string.Create(CultureInfo.InvariantCulture, $"{x:F2} {yOff:F2} l "));
+                    }
+                    ops.AppendLine("S");
                 }
-                ops.AppendLine("S");
                 break;
 
             case AnnotationSubtype.Line:
@@ -721,20 +1131,44 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
                     var p0 = m.VerticesPdf[0];
                     var p1 = m.VerticesPdf[1];
                     ops.AppendLine(string.Create(CultureInfo.InvariantCulture, $"{p0.X:F2} {p0.Y:F2} m {p1.X:F2} {p1.Y:F2} l S"));
+                    AppendLineEndingOps(ops, p1, p0, m.Style.StartEnding, sr, sg, sb);
+                    var endKind = m.Subtype == AnnotationSubtype.Arrow && m.Style.EndEnding == LineEndingKind.None
+                        ? LineEndingKind.ClosedArrow
+                        : m.Style.EndEnding;
+                    AppendLineEndingOps(ops, p0, p1, endKind, sr, sg, sb);
                 }
                 break;
 
-            case AnnotationSubtype.Polygon:
+            case AnnotationSubtype.Arc:
+                if (m.VerticesPdf.Count >= 2)
+                {
+                    var p0 = m.VerticesPdf[0];
+                    var p1 = m.VerticesPdf[1];
+                    var ctrl = m.VerticesPdf.Count >= 3
+                        ? m.VerticesPdf[2]
+                        : new PdfPoint((p0.X + p1.X) / 2.0, Math.Max(p0.Y, p1.Y) + 40.0);
+                    var c1 = new PdfPoint(p0.X + (2.0 / 3.0) * (ctrl.X - p0.X), p0.Y + (2.0 / 3.0) * (ctrl.Y - p0.Y));
+                    var c2 = new PdfPoint(p1.X + (2.0 / 3.0) * (ctrl.X - p1.X), p1.Y + (2.0 / 3.0) * (ctrl.Y - p1.Y));
+                    ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                        $"{p0.X:F2} {p0.Y:F2} m {c1.X:F2} {c1.Y:F2} {c2.X:F2} {c2.Y:F2} {p1.X:F2} {p1.Y:F2} c S"));
+                }
+                break;
+
             case AnnotationSubtype.Cloud:
             case AnnotationSubtype.CloudPlus:
+                AppendCloudOps(ops, m, rect, hasFill);
+                if (m.Subtype == AnnotationSubtype.CloudPlus)
+                    AppendCalloutOps(ops, m, rect, hasFill, sr, sg, sb);
+                break;
+
+            case AnnotationSubtype.Polygon:
             case AnnotationSubtype.Polyline:
-            case AnnotationSubtype.Arc:
                 if (m.VerticesPdf.Count >= 2)
                 {
                     ops.Append(string.Create(CultureInfo.InvariantCulture, $"{m.VerticesPdf[0].X:F2} {m.VerticesPdf[0].Y:F2} m "));
                     for (var i = 1; i < m.VerticesPdf.Count; i++)
                         ops.Append(string.Create(CultureInfo.InvariantCulture, $"{m.VerticesPdf[i].X:F2} {m.VerticesPdf[i].Y:F2} l "));
-                    if (m.Subtype is AnnotationSubtype.Polygon or AnnotationSubtype.Cloud or AnnotationSubtype.CloudPlus)
+                    if (m.Subtype == AnnotationSubtype.Polygon)
                         ops.AppendLine(hasFill ? "b" : "s");
                     else
                         ops.AppendLine("S");
@@ -756,15 +1190,7 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
             case AnnotationSubtype.Typewriter:
             case AnnotationSubtype.Callout:
             case AnnotationSubtype.Note:
-                if (m.Subtype != AnnotationSubtype.Typewriter)
-                {
-                    ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
-                        $"{rect.Left:F2} {rect.Bottom:F2} {rect.Width:F2} {rect.Height:F2} re {(hasFill ? "B" : "S")}"));
-                }
-                var (tr, tg, tb) = HexToRgb01(m.Style.TextColorHex);
-                var text = string.IsNullOrWhiteSpace(m.Contents) ? m.Subtype.ToString() : m.Contents;
-                ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
-                    $"BT /F1 {m.Style.FontSize:F1} Tf {tr:F3} {tg:F3} {tb:F3} rg {rect.Left + 4:F2} {rect.Top - m.Style.FontSize - 4:F2} Td ({EscapePdfText(text)}) Tj ET"));
+                AppendCalloutOps(ops, m, rect, hasFill, sr, sg, sb);
                 break;
         }
 
@@ -921,6 +1347,456 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
             : s;
     }
 
+    private static DateTimeOffset? ParsePdfDate(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var s = raw.Trim();
+        if (s.StartsWith("D:", StringComparison.Ordinal)) s = s[2..];
+
+        // Extract up to 14 digits (YYYYMMDDHHmmSS)
+        var digits = new StringBuilder();
+        var idx = 0;
+        while (idx < s.Length && char.IsDigit(s[idx]) && digits.Length < 14)
+        {
+            digits.Append(s[idx++]);
+        }
+
+        if (digits.Length < 4) return null;
+        var padded = digits.ToString();
+        int year = int.Parse(padded[0..4], CultureInfo.InvariantCulture);
+        int month = padded.Length >= 6 ? Math.Clamp(int.Parse(padded[4..6], CultureInfo.InvariantCulture), 1, 12) : 1;
+        int day = padded.Length >= 8 ? Math.Clamp(int.Parse(padded[6..8], CultureInfo.InvariantCulture), 1, DateTime.DaysInMonth(year, month)) : 1;
+        int hour = padded.Length >= 10 ? Math.Clamp(int.Parse(padded[8..10], CultureInfo.InvariantCulture), 0, 23) : 0;
+        int min = padded.Length >= 12 ? Math.Clamp(int.Parse(padded[10..12], CultureInfo.InvariantCulture), 0, 59) : 0;
+        int sec = padded.Length >= 14 ? Math.Clamp(int.Parse(padded[12..14], CultureInfo.InvariantCulture), 0, 59) : 0;
+
+        var offset = TimeSpan.Zero;
+        if (idx < s.Length)
+        {
+            var tzPart = s[idx..].Replace("'", string.Empty).Trim();
+            if (tzPart.Length >= 1 && (tzPart[0] == '+' || tzPart[0] == '-'))
+            {
+                var sign = tzPart[0] == '-' ? -1 : 1;
+                var tzDigits = new string(tzPart[1..].Where(char.IsDigit).ToArray());
+                int tzH = tzDigits.Length >= 2 ? int.Parse(tzDigits[0..2], CultureInfo.InvariantCulture) : 0;
+                int tzM = tzDigits.Length >= 4 ? int.Parse(tzDigits[2..4], CultureInfo.InvariantCulture) : 0;
+                offset = TimeSpan.FromMinutes(sign * (tzH * 60 + tzM));
+            }
+        }
+
+        try
+        {
+            return new DateTimeOffset(year, month, day, hour, min, sec, offset);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static string Truncate(string? s, int max)
         => string.IsNullOrEmpty(s) ? string.Empty : (s.Length <= max ? s : s[..(max - 1)] + "…");
+
+    private static void UpdateExistingAnnotationMetadata(
+        PdfDocument doc,
+        PdfDictionary dict,
+        AnnotationModel m,
+        Dictionary<string, PdfDictionary> layerDicts)
+    {
+        dict.Elements["/NM"] = new PdfString(m.Id);
+        dict.Elements["/T"] = new PdfString(m.Author);
+        dict.Elements["/Subj"] = new PdfString(string.IsNullOrEmpty(m.Subject) ? m.Subtype.ToString() : m.Subject);
+        dict.Elements["/Contents"] = new PdfString(m.Contents);
+        if (m.ModifiedUtc.HasValue)
+            dict.Elements["/M"] = new PdfString($"D:{m.ModifiedUtc.Value.ToUniversalTime():yyyyMMddHHmmss}Z");
+
+        var flags = dict.Elements.ContainsKey("/F") ? dict.Elements.GetInteger("/F") : 4;
+        flags = m.IsLocked ? (flags | 128) : (flags & ~128);
+        flags = !m.IsVisible ? (flags | 2) : (flags & ~2);
+        dict.Elements["/F"] = new PdfInteger(flags);
+
+        if (m.LayerId is not null && layerDicts.TryGetValue(m.LayerId, out var ocgDict) && ocgDict.Reference is not null)
+            dict.Elements["/OC"] = ocgDict.Reference;
+        else
+            dict.Elements.Remove("/OC");
+    }
+
+    private static void ParseDefaultStyleString(string ds, AnnotationStyle style)
+    {
+        foreach (var part in ds.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var colon = part.IndexOf(':');
+            if (colon <= 0) continue;
+            var key = part[..colon].Trim().ToLowerInvariant();
+            var val = part[(colon + 1)..].Trim();
+
+            if (key == "color" && val.StartsWith('#'))
+            {
+                style.TextColorHex = val.Length == 7 ? val.ToUpperInvariant() : style.TextColorHex;
+            }
+            else if (key == "text-align")
+            {
+                style.TextAlignment = val.ToLowerInvariant() switch
+                {
+                    "center" => TextAlignmentKind.Center,
+                    "right" => TextAlignmentKind.Right,
+                    _ => TextAlignmentKind.Left
+                };
+            }
+            else if (key == "font")
+            {
+                var tokens = val.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var familyParts = new List<string>();
+                foreach (var tok in tokens)
+                {
+                    if (tok.Equals("bold", StringComparison.OrdinalIgnoreCase)) { style.IsBold = true; continue; }
+                    if (tok.Equals("italic", StringComparison.OrdinalIgnoreCase)) { style.IsItalic = true; continue; }
+                    if (tok.EndsWith("pt", StringComparison.OrdinalIgnoreCase) &&
+                        double.TryParse(tok[..^2], NumberStyles.Float, CultureInfo.InvariantCulture, out var pt))
+                    {
+                        style.FontSize = Math.Clamp(pt, 6, 144);
+                        continue;
+                    }
+                    familyParts.Add(tok.Trim('\'', '"'));
+                }
+                if (familyParts.Count > 0)
+                    style.FontFamily = string.Join(" ", familyParts);
+            }
+        }
+    }
+
+    private static void InspectAppearanceExtGState(PdfDictionary annotDict, AnnotationStyle style, bool hasExplicitCa)
+    {
+        var ap = annotDict.Elements.GetDictionary("/AP");
+        var nRef = ap?.Elements["/N"] as PdfReference;
+        var nDict = nRef?.Value as PdfDictionary ?? ap?.Elements.GetDictionary("/N");
+        var gs = nDict?.Elements.GetDictionary("/Resources")?.Elements.GetDictionary("/ExtGState");
+        if (gs is null) return;
+
+        foreach (var key in gs.Elements.Keys)
+        {
+            var gsd = gs.Elements.GetDictionary(key);
+            if (gsd is null) continue;
+
+            if (gsd.Elements.GetName("/BM") == "/Multiply")
+            {
+                style.UseMultiplyBlend = true;
+            }
+
+            if (!hasExplicitCa && gsd.Elements.ContainsKey("/ca"))
+            {
+                var ca = gsd.Elements.GetReal("/ca");
+                if (ca > 0.01 && ca < 0.99)
+                    style.Opacity = Math.Clamp(ca, 0.05, 1.0);
+            }
+        }
+    }
+
+    private static void AppendLineEndingOps(
+        StringBuilder ops,
+        PdfPoint from,
+        PdfPoint to,
+        LineEndingKind kind,
+        double r,
+        double g,
+        double b)
+    {
+        if (kind == LineEndingKind.None) return;
+        var dx = to.X - from.X;
+        var dy = to.Y - from.Y;
+        var len = Math.Sqrt(dx * dx + dy * dy);
+        if (len < 1.0) return;
+
+        var ux = dx / len;
+        var uy = dy / len;
+        var px = -uy;
+        var py = ux;
+        const double size = 10.0;
+
+        if (kind is LineEndingKind.ClosedArrow or LineEndingKind.OpenArrow)
+        {
+            var lx = to.X - ux * size + px * size * 0.45;
+            var ly = to.Y - uy * size + py * size * 0.45;
+            var rx = to.X - ux * size - px * size * 0.45;
+            var ry = to.Y - uy * size - py * size * 0.45;
+            if (kind == LineEndingKind.ClosedArrow)
+            {
+                ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                    $"{r:F3} {g:F3} {b:F3} rg {lx:F2} {ly:F2} m {to.X:F2} {to.Y:F2} l {rx:F2} {ry:F2} l h f"));
+            }
+            else
+            {
+                ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                    $"{lx:F2} {ly:F2} m {to.X:F2} {to.Y:F2} l {rx:F2} {ry:F2} l S"));
+            }
+        }
+        else if (kind == LineEndingKind.Butt)
+        {
+            ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                $"{to.X + px * size * 0.5:F2} {to.Y + py * size * 0.5:F2} m {to.X - px * size * 0.5:F2} {to.Y - py * size * 0.5:F2} l S"));
+        }
+    }
+
+    private static void AppendCloudOps(StringBuilder ops, AnnotationModel m, PdfRect rect, bool hasFill)
+    {
+        var pts = m.VerticesPdf.Count >= 3
+            ? m.VerticesPdf
+            : [new PdfPoint(rect.Left, rect.Bottom), new PdfPoint(rect.Right, rect.Bottom), new PdfPoint(rect.Right, rect.Top), new PdfPoint(rect.Left, rect.Top)];
+
+        var arcSize = Math.Max(8.0, m.Style.CloudArcSize);
+        ops.Append(string.Create(CultureInfo.InvariantCulture, $"{pts[0].X:F2} {pts[0].Y:F2} m "));
+        for (var i = 0; i < pts.Count; i++)
+        {
+            var a = pts[i];
+            var b = pts[(i + 1) % pts.Count];
+            var dx = b.X - a.X;
+            var dy = b.Y - a.Y;
+            var len = Math.Sqrt(dx * dx + dy * dy);
+            if (len < 1.0) continue;
+
+            var steps = Math.Max(1, (int)Math.Round(len / arcSize));
+            var nx = -dy / len;
+            var ny = dx / len;
+            var bulge = Math.Min(arcSize * 0.45, len / (steps * 2.0));
+
+            for (var s = 0; s < steps; s++)
+            {
+                var t0 = (double)s / steps;
+                var t1 = (double)(s + 1) / steps;
+                var sx = a.X + dx * t0;
+                var sy = a.Y + dy * t0;
+                var ex = a.X + dx * t1;
+                var ey = a.Y + dy * t1;
+                var cx = (sx + ex) / 2.0 + nx * bulge;
+                var cy = (sy + ey) / 2.0 + ny * bulge;
+                var c1x = sx + (2.0 / 3.0) * (cx - sx);
+                var c1y = sy + (2.0 / 3.0) * (cy - sy);
+                var c2x = ex + (2.0 / 3.0) * (cx - ex);
+                var c2y = ey + (2.0 / 3.0) * (cy - ey);
+                ops.Append(string.Create(CultureInfo.InvariantCulture, $"{c1x:F2} {c1y:F2} {c2x:F2} {c2y:F2} {ex:F2} {ey:F2} c "));
+            }
+        }
+        ops.AppendLine(hasFill ? "b" : "s");
+    }
+
+    private static void AppendCalloutOps(StringBuilder ops, AnnotationModel m, PdfRect rect, bool hasFill, double sr, double sg, double sb)
+    {
+        if (m.CalloutPointsPdf.Count >= 2)
+        {
+            var p0 = m.CalloutPointsPdf[0];
+            var p1 = m.CalloutPointsPdf[1];
+            ops.Append(string.Create(CultureInfo.InvariantCulture, $"{p0.X:F2} {p0.Y:F2} m {p1.X:F2} {p1.Y:F2} l "));
+            if (m.CalloutPointsPdf.Count >= 3)
+                ops.Append(string.Create(CultureInfo.InvariantCulture, $"{m.CalloutPointsPdf[2].X:F2} {m.CalloutPointsPdf[2].Y:F2} l "));
+            ops.AppendLine("S");
+            AppendLineEndingOps(ops, p1, p0, LineEndingKind.ClosedArrow, sr, sg, sb);
+        }
+
+        if (m.Subtype != AnnotationSubtype.Typewriter)
+        {
+            ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                $"{rect.Left:F2} {rect.Bottom:F2} {rect.Width:F2} {rect.Height:F2} re {(hasFill ? "B" : "S")}"));
+        }
+
+        var (tr, tg, tb) = HexToRgb01(m.Style.TextColorHex);
+        var text = string.IsNullOrWhiteSpace(m.Contents) ? m.Subtype.ToString() : m.Contents;
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        var lineY = rect.Top - m.Style.FontSize - 4;
+        foreach (var line in lines)
+        {
+            ops.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                $"BT /F1 {m.Style.FontSize:F1} Tf {tr:F3} {tg:F3} {tb:F3} rg {rect.Left + 4:F2} {lineY:F2} Td ({EscapePdfText(line)}) Tj ET"));
+            lineY -= m.Style.FontSize * 1.2;
+        }
+    }
+
+    private static List<string> ReadPageLabels(PdfDocument doc)
+    {
+        var labels = Enumerable.Range(1, doc.PageCount).Select(i => i.ToString(CultureInfo.InvariantCulture)).ToList();
+        var plDict = doc.Internals.Catalog.Elements.GetDictionary("/PageLabels");
+        var nums = plDict?.Elements.GetArray("/Nums");
+        if (nums is null || nums.Elements.Count < 2) return labels;
+
+        var ranges = new List<(int StartPage, string Style, string Prefix, int StartNum)>();
+        for (var i = 0; i + 1 < nums.Elements.Count; i += 2)
+        {
+            if (nums.Elements[i] is not PdfInteger idxInt) continue;
+            var rDict = (nums.Elements[i + 1] as PdfReference)?.Value as PdfDictionary ?? nums.Elements[i + 1] as PdfDictionary;
+            if (rDict is null) continue;
+            var style = rDict.Elements.GetName("/S").TrimStart('/');
+            var prefix = rDict.Elements.ContainsKey("/P") ? rDict.Elements.GetString("/P") : string.Empty;
+            var st = rDict.Elements.ContainsKey("/St") ? rDict.Elements.GetInteger("/St") : 1;
+            ranges.Add((idxInt.Value, style, prefix, st));
+        }
+
+        if (ranges.Count == 0) return labels;
+        ranges.Sort((a, b) => a.StartPage.CompareTo(b.StartPage));
+
+        for (var p = 0; p < doc.PageCount; p++)
+        {
+            var active = ranges.LastOrDefault(r => r.StartPage <= p);
+            if (active.StartPage > p) continue;
+            var numVal = active.StartNum + (p - active.StartPage);
+            var numText = active.Style switch
+            {
+                "D" => numVal.ToString(CultureInfo.InvariantCulture),
+                "R" => ToRoman(numVal),
+                "r" => ToRoman(numVal).ToLowerInvariant(),
+                "A" => ToAlpha(numVal),
+                "a" => ToAlpha(numVal).ToLowerInvariant(),
+                _ => string.Empty
+            };
+            labels[p] = active.Prefix + numText;
+        }
+        return labels;
+    }
+
+    private static string ToRoman(int n)
+    {
+        if (n <= 0) return n.ToString(CultureInfo.InvariantCulture);
+        (int V, string S)[] map = [(1000,"M"),(900,"CM"),(500,"D"),(400,"CD"),(100,"C"),(90,"XC"),(50,"L"),(40,"XL"),(10,"X"),(9,"IX"),(5,"V"),(4,"IV"),(1,"I")];
+        var sb = new StringBuilder();
+        foreach (var (v, s) in map) { while (n >= v) { sb.Append(s); n -= v; } }
+        return sb.ToString();
+    }
+
+    private static string ToAlpha(int n)
+    {
+        if (n <= 0) return string.Empty;
+        var c = (char)('A' + ((n - 1) % 26));
+        return new string(c, ((n - 1) / 26) + 1);
+    }
+
+    private static List<Pdf3DNodeModel> Read3DNodes(PdfDocument doc)
+    {
+        var nodes = new List<Pdf3DNodeModel>();
+        for (var p = 0; p < doc.PageCount; p++)
+        {
+            var annots = doc.Pages[p].Elements.GetArray("/Annots");
+            if (annots is null) continue;
+            var idx = 0;
+            foreach (var item in annots.Elements)
+            {
+                var d = (item as PdfReference)?.Value as PdfDictionary ?? item as PdfDictionary;
+                if (d?.Elements.GetName("/Subtype") != "/3D") continue;
+                idx++;
+                var name = d.Elements.ContainsKey("/T") ? d.Elements.GetString("/T") : $"3D Model {idx}";
+                var d3d = d.Elements.GetDictionary("/3DD");
+                var fmt = d3d?.Elements.GetName("/Subtype").TrimStart('/');
+                nodes.Add(new Pdf3DNodeModel
+                {
+                    PageNumber = p + 1,
+                    Name = string.IsNullOrWhiteSpace(name) ? $"3D Model {idx}" : name,
+                    Format = string.IsNullOrWhiteSpace(fmt) ? "3D" : fmt
+                });
+            }
+        }
+        return nodes;
+    }
+
+    private static List<PdfJavaScriptEntry> ReadJavaScriptEntries(PdfDocument doc)
+    {
+        var list = new List<PdfJavaScriptEntry>();
+        var names = doc.Internals.Catalog.Elements.GetDictionary("/Names");
+        var jsTree = names?.Elements.GetDictionary("/JavaScript");
+        if (jsTree is not null)
+            CollectJsNameTree(jsTree, list);
+
+        var openAction = doc.Internals.Catalog.Elements.GetDictionary("/OpenAction");
+        if (openAction?.Elements.GetName("/S") == "/JavaScript")
+        {
+            list.Add(new PdfJavaScriptEntry
+            {
+                Scope = "Document",
+                Name = "OpenAction",
+                Trigger = "Document Open",
+                ScriptPreview = ExtractJsString(openAction.Elements["/JS"])
+            });
+        }
+
+        for (var p = 0; p < doc.PageCount; p++)
+        {
+            var page = doc.Pages[p];
+            var pageAa = page.Elements.GetDictionary("/AA");
+            if (pageAa is not null)
+            {
+                foreach (var k in pageAa.Elements.Keys)
+                {
+                    var act = pageAa.Elements.GetDictionary(k);
+                    if (act?.Elements.GetName("/S") == "/JavaScript")
+                    {
+                        list.Add(new PdfJavaScriptEntry
+                        {
+                            Scope = $"Page {p + 1}",
+                            Name = $"Page Action {k}",
+                            Trigger = k.TrimStart('/'),
+                            ScriptPreview = ExtractJsString(act.Elements["/JS"])
+                        });
+                    }
+                }
+            }
+
+            var annots = page.Elements.GetArray("/Annots");
+            if (annots is null) continue;
+            foreach (var item in annots.Elements)
+            {
+                var d = (item as PdfReference)?.Value as PdfDictionary ?? item as PdfDictionary;
+                if (d is null) continue;
+                var act = d.Elements.GetDictionary("/A");
+                if (act?.Elements.GetName("/S") == "/JavaScript")
+                {
+                    list.Add(new PdfJavaScriptEntry
+                    {
+                        Scope = $"Page {p + 1} Annot",
+                        Name = d.Elements.ContainsKey("/NM") ? d.Elements.GetString("/NM") : d.Elements.GetName("/Subtype"),
+                        Trigger = "Activate",
+                        ScriptPreview = ExtractJsString(act.Elements["/JS"])
+                    });
+                }
+            }
+        }
+        return list;
+    }
+
+    private static void CollectJsNameTree(PdfDictionary node, List<PdfJavaScriptEntry> list)
+    {
+        var names = node.Elements.GetArray("/Names");
+        if (names is not null)
+        {
+            for (var i = 0; i + 1 < names.Elements.Count; i += 2)
+            {
+                var jsName = names.Elements[i] is PdfString ps ? ps.Value : $"Script {i / 2 + 1}";
+                var act = (names.Elements[i + 1] as PdfReference)?.Value as PdfDictionary ?? names.Elements[i + 1] as PdfDictionary;
+                if (act is not null)
+                {
+                    list.Add(new PdfJavaScriptEntry
+                    {
+                        Scope = "Document",
+                        Name = jsName,
+                        Trigger = "Document Script",
+                        ScriptPreview = ExtractJsString(act.Elements["/JS"])
+                    });
+                }
+            }
+        }
+        var kids = node.Elements.GetArray("/Kids");
+        if (kids is not null)
+        {
+            foreach (var k in kids.Elements)
+            {
+                var kd = (k as PdfReference)?.Value as PdfDictionary ?? k as PdfDictionary;
+                if (kd is not null) CollectJsNameTree(kd, list);
+            }
+        }
+    }
+
+    private static string ExtractJsString(PdfItem? item)
+    {
+        if (item is PdfString ps) return ps.Value;
+        if (item is PdfReference r && r.Value is PdfDictionary d && d.Stream?.Value is not null)
+            return Encoding.UTF8.GetString(d.Stream.UnfilteredValue);
+        if (item is PdfDictionary dict && dict.Stream?.Value is not null)
+            return Encoding.UTF8.GetString(dict.Stream.UnfilteredValue);
+        return string.Empty;
+    }
 }

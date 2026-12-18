@@ -12,8 +12,8 @@ TRACE;DEBUG;NET;NET10_0;NETCOREAPP;WINDOWS;WINDOWS7_0;NET5_0_OR_GREATER;NET6_0_O
 C:\New Architect\Application\src\AecPdfStudio.Desktop\App.xaml
 13-288013426
 
-20-138693360
-229-1308529772
+21-68788071
+228-1121668083
 Controls\BottomMarkupsPanelControl.xaml;Controls\LayersPanelControl.xaml;Controls\PropertiesPanelControl.xaml;Controls\SearchPanelControl.xaml;Controls\SidePanelHostControl.xaml;Controls\ThumbnailsPanelControl.xaml;Controls\ToolChestPanelControl.xaml;Controls\WorkspaceCanvasControl.xaml;MainWindow.xaml;Services\PasswordPromptDialog.xaml;Services\TextInputDialog.xaml;Themes\DarkEngineeringTheme.xaml;Themes\LightEngineeringTheme.xaml;
 
 False

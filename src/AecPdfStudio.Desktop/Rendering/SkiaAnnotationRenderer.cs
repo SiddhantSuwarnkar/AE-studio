@@ -20,7 +20,8 @@ public static class SkiaAnnotationRenderer
         int rotationDegrees,
         double dpiScale,
         IEnumerable<AnnotationItemViewModel> annotations,
-        AnnotationModel? previewAnnotation)
+        AnnotationModel? previewAnnotation,
+        PdfRect? marqueeRectPdf = null)
     {
         canvas.Clear(SKColors.Transparent);
         canvas.Save();
@@ -29,12 +30,22 @@ public static class SkiaAnnotationRenderer
         foreach (var item in annotations)
         {
             if (!item.IsVisible) continue;
-            DrawAnnotation(canvas, item.Model, item.IsSelected, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+            DrawAnnotation(canvas, item.Model, item.IsSelected, item.IsEffectivelyLocked, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
         }
 
         if (previewAnnotation is not null)
         {
-            DrawAnnotation(canvas, previewAnnotation, isSelected: false, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+            DrawAnnotation(canvas, previewAnnotation, isSelected: false, isEffectivelyLocked: false, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+        }
+
+        if (marqueeRectPdf is { } mr)
+        {
+            var (mx, my, mw, mh) = PdfCoordinateTransform.PdfRectToScreen(mr, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+            var mRect = new SKRect((float)mx, (float)my, (float)(mx + mw), (float)(my + mh));
+            using var mFill = new SKPaint { Style = SKPaintStyle.Fill, Color = new SKColor(38, 139, 210, 45) };
+            using var mStroke = new SKPaint { Style = SKPaintStyle.Stroke, Color = new SKColor(38, 139, 210, 220), StrokeWidth = 1.2f, PathEffect = SKPathEffect.CreateDash([4f, 3f], 0) };
+            canvas.DrawRect(mRect, mFill);
+            canvas.DrawRect(mRect, mStroke);
         }
 
         canvas.Restore();
@@ -44,6 +55,7 @@ public static class SkiaAnnotationRenderer
         SKCanvas canvas,
         AnnotationModel m,
         bool isSelected,
+        bool isEffectivelyLocked,
         double pageWidthPt,
         double pageHeightPt,
         double zoomPercent,
@@ -51,6 +63,15 @@ public static class SkiaAnnotationRenderer
     {
         var (sx, sy, sw, sh) = PdfCoordinateTransform.PdfRectToScreen(m.BoundsPdf, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
         var rect = new SKRect((float)sx, (float)sy, (float)(sx + sw), (float)(sy + sh));
+
+        // Unmodified imported annotations with valid /AP streams are rendered natively by PDFium;
+        // SkiaSharp only draws selection/lock handles on top so original /AP fidelity is preserved.
+        if (m.HasPdfAppearance && !m.IsAppearanceDirty)
+        {
+            if (isSelected)
+                DrawSelectionHandles(canvas, rect, isEffectivelyLocked);
+            return;
+        }
 
         var scale = (float)((zoomPercent / 100.0) * PdfCoordinateTransform.PointsToDip);
         var strokeColor = ParseColor(m.Style.StrokeColorHex, m.Style.Opacity);
@@ -75,6 +96,7 @@ public static class SkiaAnnotationRenderer
         {
             Style = SKPaintStyle.Fill,
             Color = fillColor,
+            BlendMode = m.Style.UseMultiplyBlend ? SKBlendMode.Multiply : SKBlendMode.SrcOver,
             IsAntialias = true
         };
 
@@ -105,20 +127,24 @@ public static class SkiaAnnotationRenderer
                     IsAntialias = true
                 })
                 {
-                    canvas.DrawRect(rect, hlPaint);
+                    foreach (var q in GetTextMarkupScreenRects(m, rect, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees))
+                        canvas.DrawRect(q, hlPaint);
                 }
                 break;
 
             case AnnotationSubtype.Underline:
-                canvas.DrawLine(rect.Left, rect.Bottom, rect.Right, rect.Bottom, strokePaint);
+                foreach (var q in GetTextMarkupScreenRects(m, rect, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees))
+                    canvas.DrawLine(q.Left, q.Bottom, q.Right, q.Bottom, strokePaint);
                 break;
 
             case AnnotationSubtype.Strikeout:
-                canvas.DrawLine(rect.Left, rect.MidY, rect.Right, rect.MidY, strokePaint);
+                foreach (var q in GetTextMarkupScreenRects(m, rect, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees))
+                    canvas.DrawLine(q.Left, q.MidY, q.Right, q.MidY, strokePaint);
                 break;
 
             case AnnotationSubtype.Squiggly:
-                DrawSquiggly(canvas, rect, strokePaint, scale);
+                foreach (var q in GetTextMarkupScreenRects(m, rect, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees))
+                    DrawSquiggly(canvas, q, strokePaint, scale);
                 break;
 
             case AnnotationSubtype.Line:
@@ -227,7 +253,7 @@ public static class SkiaAnnotationRenderer
 
         if (isSelected)
         {
-            DrawSelectionHandles(canvas, rect, m.IsLocked);
+            DrawSelectionHandles(canvas, rect, isEffectivelyLocked);
         }
     }
 
@@ -284,7 +310,13 @@ public static class SkiaAnnotationRenderer
             TextAlignmentKind.Right => SKTextAlign.Right,
             _ => SKTextAlign.Left
         };
-        canvas.DrawText(text, x, rect.Top + font.Size + 4 * scale, align, font, textPaint);
+        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var y = rect.Top + font.Size + 4 * scale;
+        foreach (var line in lines)
+        {
+            canvas.DrawText(line, x, y, align, font, textPaint);
+            y += font.Size * 1.2f;
+        }
     }
 
     private static void DrawCloud(
@@ -441,6 +473,27 @@ public static class SkiaAnnotationRenderer
         canvas.DrawLine(new SKPoint(rect.MidX, rect.Top), rotPt, handleStroke);
         canvas.DrawCircle(rotPt, 4.5f, handleFill);
         canvas.DrawCircle(rotPt, 4.5f, handleStroke);
+    }
+
+    private static IEnumerable<SKRect> GetTextMarkupScreenRects(
+        AnnotationModel m,
+        SKRect fallbackRect,
+        double pageWidthPt,
+        double pageHeightPt,
+        double zoomPercent,
+        int rotationDegrees)
+    {
+        if (m.QuadRectsPdf.Count == 0)
+        {
+            yield return fallbackRect;
+            yield break;
+        }
+
+        foreach (var q in m.QuadRectsPdf)
+        {
+            var (qx, qy, qw, qh) = PdfCoordinateTransform.PdfRectToScreen(q, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+            yield return new SKRect((float)qx, (float)qy, (float)(qx + qw), (float)(qy + qh));
+        }
     }
 
     private static SKPoint ToScreen(PdfPoint pt, double pw, double ph, double zoom, int rot)

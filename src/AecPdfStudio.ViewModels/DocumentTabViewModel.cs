@@ -12,6 +12,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
 {
     private CancellationTokenSource _renderCts = new();
     private CancellationTokenSource _thumbnailCts = new();
+    private readonly HashSet<(int PageIndex, string Id)> _suppressedPdfAnnots = [];
     private bool _disposed;
 
     public DocumentTabModel Model { get; }
@@ -49,8 +50,15 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
 
         foreach (var annot in model.Annotations)
         {
-            Annotations.Add(new AnnotationItemViewModel(annot));
+            Annotations.Add(CreateAnnotationVm(annot));
         }
+
+        foreach (var node in model.ThreeDNodes)
+            ThreeDNodes.Add(node);
+        foreach (var js in model.JavaScriptEntries)
+            JavaScriptEntries.Add(js);
+
+        SyncLayerLockFlags();
 
         UndoRedo.StateChanged += () =>
         {
@@ -74,8 +82,52 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
     public ObservableCollection<AnnotationItemViewModel> Annotations { get; } = [];
     public ObservableCollection<AnnotationItemViewModel> SelectedAnnotations { get; } = [];
     public ObservableCollection<LayerItemViewModel> Layers { get; } = [];
+    public ObservableCollection<Pdf3DNodeModel> ThreeDNodes { get; } = [];
+    public ObservableCollection<PdfJavaScriptEntry> JavaScriptEntries { get; } = [];
+
+    private string GetPageLabel(int pageIndex)
+        => pageIndex >= 0 && pageIndex < Model.PageLabels.Count && !string.IsNullOrWhiteSpace(Model.PageLabels[pageIndex])
+            ? Model.PageLabels[pageIndex]
+            : (pageIndex + 1).ToString();
+
+    private AnnotationItemViewModel CreateAnnotationVm(AnnotationModel m)
+    {
+        var vm = new AnnotationItemViewModel(m, GetPageLabel(m.PageIndex));
+        vm.PropertyEdited += (item, appearanceDirty) =>
+        {
+            IsModified = true;
+            if (appearanceDirty && item.Model.HasPdfAppearance)
+                _ = SuppressAndInvalidatePagesAsync([item]);
+            AnnotationsChanged?.Invoke();
+        };
+        return vm;
+    }
 
     public event Action? AnnotationsChanged;
+
+    [ObservableProperty]
+    private LayerItemViewModel? _activeMarkupLayer;
+
+    [ObservableProperty]
+    private int _layerRenderVersion;
+
+    partial void OnActiveMarkupLayerChanged(LayerItemViewModel? oldValue, LayerItemViewModel? newValue)
+    {
+        if (oldValue is not null) oldValue.IsActiveMarkupLayer = false;
+        if (newValue is not null) newValue.IsActiveMarkupLayer = true;
+    }
+
+    public bool IsAnnotationEffectivelyLocked(AnnotationItemViewModel item)
+        => item.IsLocked || (!string.IsNullOrEmpty(item.LayerId) && Layers.Any(l => l.Id == item.LayerId && l.IsLocked));
+
+    private void SyncLayerLockFlags()
+    {
+        var lockedIds = Layers.Where(l => l.IsLocked).Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var a in Annotations)
+        {
+            a.IsLayerLocked = !string.IsNullOrEmpty(a.LayerId) && lockedIds.Contains(a.LayerId);
+        }
+    }
 
     public string FileSizeDisplay => FileSizeBytes switch
     {
@@ -167,26 +219,58 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
         var backing = Model.Annotations;
         var cmd = new AddAnnotationCommand(backing, model);
         UndoRedo.Execute(cmd);
-        var vm = new AnnotationItemViewModel(model);
+        var vm = CreateAnnotationVm(model);
         Annotations.Add(vm);
+        SyncLayerLockFlags();
         SelectSingleAnnotation(vm);
         AnnotationsChanged?.Invoke();
     }
 
     public void DeleteSelectedAnnotations()
     {
-        var unlocked = SelectedAnnotations.Where(a => !a.IsLocked).ToList();
+        var unlocked = SelectedAnnotations.Where(a => !IsAnnotationEffectivelyLocked(a)).ToList();
         if (unlocked.Count == 0) return;
 
+        var hadPdfAp = unlocked.Where(a => a.Model.HasPdfAppearance).ToList();
         var models = unlocked.Select(a => a.Model).ToList();
         UndoRedo.Execute(new RemoveAnnotationsCommand(Model.Annotations, models));
 
         foreach (var item in unlocked)
         {
+            item.Model.IsAppearanceDirty = true;
             Annotations.Remove(item);
             SelectedAnnotations.Remove(item);
         }
+
+        if (hadPdfAp.Count > 0 && Model.Session is not null)
+        {
+            _ = SuppressAndInvalidatePagesAsync(hadPdfAp);
+        }
         AnnotationsChanged?.Invoke();
+    }
+
+    public async Task SuppressAndInvalidatePagesAsync(IEnumerable<AnnotationItemViewModel> items)
+    {
+        if (_disposed || Model.Session is null) return;
+        var pages = new HashSet<int>();
+        foreach (var item in items)
+        {
+            if (item.Model.HasPdfAppearance)
+            {
+                _suppressedPdfAnnots.Add((item.PageIndex, item.Id));
+                await Model.Session.SuppressAnnotationInRenderAsync(item.PageIndex, item.Id);
+                pages.Add(item.PageIndex);
+            }
+        }
+        foreach (var p in pages)
+        {
+            if (p >= 0 && p < Pages.Count)
+            {
+                Pages[p].RenderedBitmap = null;
+                Pages[p].RenderedZoom = 0;
+            }
+        }
+        if (pages.Count > 0) LayerRenderVersion++;
     }
 
     public void SyncAnnotationsFromModel()
@@ -195,10 +279,11 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
         Annotations.Clear();
         foreach (var m in Model.Annotations)
         {
-            Annotations.Add(existingById.TryGetValue(m.Id, out var vm) ? vm : new AnnotationItemViewModel(m));
+            Annotations.Add(existingById.TryGetValue(m.Id, out var vm) ? vm : CreateAnnotationVm(m));
         }
 
         foreach (var vm in Annotations) vm.NotifyAllChanged();
+        SyncLayerLockFlags();
         SelectedAnnotations.Clear();
         foreach (var vm in Annotations.Where(a => a.IsSelected))
         {
@@ -255,6 +340,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
     public void GroupSelected()
     {
         if (SelectedAnnotations.Count < 2) return;
+        if (SelectedAnnotations.Any(IsAnnotationEffectivelyLocked)) return;
         var gid = Guid.NewGuid().ToString("N");
         UndoRedo.Execute(new GroupAnnotationsCommand([.. SelectedAnnotations.Select(a => a.Model)], gid));
         foreach (var a in SelectedAnnotations) a.NotifyAllChanged();
@@ -264,6 +350,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
     public void UngroupSelected()
     {
         if (SelectedAnnotations.Count == 0) return;
+        if (SelectedAnnotations.Any(IsAnnotationEffectivelyLocked)) return;
         UndoRedo.Execute(new UngroupAnnotationsCommand([.. SelectedAnnotations.Select(a => a.Model)]));
         foreach (var a in SelectedAnnotations) a.NotifyAllChanged();
         AnnotationsChanged?.Invoke();
@@ -272,8 +359,10 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
     public void ToggleLockSelected()
     {
         if (SelectedAnnotations.Count == 0) return;
-        var newLock = !SelectedAnnotations.All(a => a.IsLocked);
-        foreach (var a in SelectedAnnotations) a.IsLocked = newLock;
+        var editable = SelectedAnnotations.Where(a => !a.IsLayerLocked).ToList();
+        if (editable.Count == 0) return;
+        var newLock = !editable.All(a => a.IsLocked);
+        foreach (var a in editable) a.IsLocked = newLock;
         IsModified = true;
         AnnotationsChanged?.Invoke();
     }
@@ -310,10 +399,12 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
             a.NotifyAllChanged();
         }
         IsModified = true;
+        AnnotationsChanged?.Invoke();
     }
 
     public void DeleteLayer(LayerItemViewModel layer)
     {
+        if (ReferenceEquals(ActiveMarkupLayer, layer)) ActiveMarkupLayer = null;
         Model.Layers.Remove(layer.Model);
         Layers.Remove(layer);
         foreach (var a in Annotations.Where(a => a.LayerId == layer.Id))
@@ -323,7 +414,9 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
             a.IsVisible = true;
             a.NotifyAllChanged();
         }
+        SyncLayerLockFlags();
         IsModified = true;
+        _ = RefreshPdfLayerVisibilityAsync();
         AnnotationsChanged?.Invoke();
     }
 
@@ -331,11 +424,13 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
     {
         foreach (var a in SelectedAnnotations)
         {
+            if (IsAnnotationEffectivelyLocked(a)) continue;
             a.Model.LayerId = layer?.Id;
             a.Model.LayerName = layer?.Name ?? string.Empty;
             a.IsVisible = layer?.IsVisible ?? true;
             a.NotifyAllChanged();
         }
+        SyncLayerLockFlags();
         IsModified = true;
         AnnotationsChanged?.Invoke();
     }
@@ -344,8 +439,17 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
     {
         var vm = new LayerItemViewModel(model);
         vm.VisibilityChanged += OnLayerVisibilityChanged;
+        vm.LockChanged += OnLayerLockChanged;
+        vm.PrintOrExportChanged += _ => IsModified = true;
         Layers.Add(vm);
         return vm;
+    }
+
+    private void OnLayerLockChanged(LayerItemViewModel layer)
+    {
+        SyncLayerLockFlags();
+        IsModified = true;
+        AnnotationsChanged?.Invoke();
     }
 
     private void OnLayerVisibilityChanged(LayerItemViewModel layer)
@@ -356,6 +460,42 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
         }
         IsModified = true;
         AnnotationsChanged?.Invoke();
+        _ = RefreshPdfLayerVisibilityAsync();
+    }
+
+    public async Task RefreshPdfLayerVisibilityAsync()
+    {
+        if (_disposed || Model.Session is null) return;
+        CancelPendingRenders();
+        await Model.Session.ApplyLayerVisibilityAsync(Model.Layers);
+
+        // PDFium evaluates /OC on page content streams, but does not evaluate /OC on /Annots.
+        // Sync FPDF_ANNOT_FLAG_HIDDEN in a single batch for every annotation with a native /AP stream.
+        var hiddenLayerIds = Model.Layers.Where(l => !l.IsVisible).Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        var batch = new Dictionary<(int PageIndex, string AnnotationId), bool>();
+        foreach (var annot in Annotations)
+        {
+            if (!annot.Model.HasPdfAppearance) continue;
+            var shouldHide = _suppressedPdfAnnots.Contains((annot.PageIndex, annot.Id)) ||
+                             (!string.IsNullOrEmpty(annot.LayerId) && hiddenLayerIds.Contains(annot.LayerId));
+            batch[(annot.PageIndex, annot.Id)] = shouldHide;
+        }
+        foreach (var key in _suppressedPdfAnnots)
+        {
+            batch[key] = true;
+        }
+        await Model.Session.SetAnnotationsHiddenInRenderBatchAsync(batch);
+
+        foreach (var page in Pages)
+        {
+            page.RenderedBitmap = null;
+            page.RenderedZoom = 0;
+        }
+        foreach (var thumb in Thumbnails)
+        {
+            thumb.ThumbnailBitmap = null;
+        }
+        LayerRenderVersion++;
     }
 
     public void CancelPendingRenders()
@@ -391,7 +531,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
             var pxH = Math.Clamp((int)Math.Round(pageVm.DisplayHeight * dpiScale), 1, 8192);
             var rotSteps = ((targetRot / 90) % 4 + 4) % 4;
 
-            var bmp = await Model.Session.RenderPageAsync(pageIndex, pxW, pxH, rotSteps, token, renderAnnotations: false);
+            var bmp = await Model.Session.RenderPageAsync(pageIndex, pxW, pxH, rotSteps, token, renderAnnotations: true);
             if (!token.IsCancellationRequested && !_disposed)
             {
                 pageVm.RenderedBitmap = bmp;

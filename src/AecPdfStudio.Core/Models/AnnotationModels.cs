@@ -100,6 +100,7 @@ public sealed class AnnotationStyle
     public bool IsUnderline { get; set; }
     public string TextColorHex { get; set; } = "#1B1F24";
     public TextAlignmentKind TextAlignment { get; set; } = TextAlignmentKind.Left;
+    public bool UseMultiplyBlend { get; set; }
 
     public AnnotationStyle Clone() => new()
     {
@@ -117,7 +118,8 @@ public sealed class AnnotationStyle
         IsItalic = IsItalic,
         IsUnderline = IsUnderline,
         TextColorHex = TextColorHex,
-        TextAlignment = TextAlignment
+        TextAlignment = TextAlignment,
+        UseMultiplyBlend = UseMultiplyBlend
     };
 }
 
@@ -126,7 +128,9 @@ public sealed class AnnotationReply
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
     public string Author { get; set; } = Environment.UserName;
     public string Contents { get; set; } = string.Empty;
-    public DateTimeOffset CreatedUtc { get; init; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? CreatedUtc { get; init; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? ModifiedUtc { get; set; } = DateTimeOffset.UtcNow;
+    public string ReplyType { get; set; } = "R";
 }
 
 public sealed class AnnotationModel
@@ -135,6 +139,7 @@ public sealed class AnnotationModel
     public int PageIndex { get; set; }
     public AnnotationSubtype Subtype { get; set; }
     public PdfRect BoundsPdf { get; set; }
+    public List<PdfRect> QuadRectsPdf { get; set; } = [];
     public List<PdfPoint> VerticesPdf { get; set; } = [];
     public List<List<PdfPoint>> InkStrokesPdf { get; set; } = [];
     public List<PdfPoint> CalloutPointsPdf { get; set; } = [];
@@ -145,8 +150,8 @@ public sealed class AnnotationModel
     public string Author { get; set; } = Environment.UserName;
     public string Subject { get; set; } = string.Empty;
     public string Status { get; set; } = "None";
-    public DateTimeOffset CreatedUtc { get; init; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset ModifiedUtc { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? ModifiedUtc { get; set; } = DateTimeOffset.UtcNow;
 
     public string? LayerId { get; set; }
     public string LayerName { get; set; } = string.Empty;
@@ -154,6 +159,12 @@ public sealed class AnnotationModel
     public string? GroupId { get; set; }
     public bool IsLocked { get; set; }
     public bool IsVisible { get; set; } = true;
+    public bool HasPopup { get; set; }
+    public bool IsPopupOpen { get; set; }
+    public PdfRect? PopupBoundsPdf { get; set; }
+    public bool HasPdfAppearance { get; set; }
+    public bool IsAppearanceDirty { get; set; }
+    public int? PdfObjectNumber { get; set; }
     public byte[]? ImageBytesPng { get; set; }
     public Dictionary<string, string> CustomColumns { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<AnnotationReply> Replies { get; set; } = [];
@@ -174,6 +185,7 @@ public sealed class AnnotationModel
             PageIndex = targetPageIndex ?? PageIndex,
             Subtype = Subtype,
             BoundsPdf = new PdfRect(BoundsPdf.X + offsetX, BoundsPdf.Y + offsetY, BoundsPdf.Width, BoundsPdf.Height),
+            QuadRectsPdf = [.. QuadRectsPdf.Select(q => new PdfRect(q.X + offsetX, q.Y + offsetY, q.Width, q.Height))],
             VerticesPdf = [.. VerticesPdf.Select(p => new PdfPoint(p.X + offsetX, p.Y + offsetY))],
             InkStrokesPdf = [.. InkStrokesPdf.Select(s => s.Select(p => new PdfPoint(p.X + offsetX, p.Y + offsetY)).ToList())],
             CalloutPointsPdf = [.. CalloutPointsPdf.Select(p => new PdfPoint(p.X + offsetX, p.Y + offsetY))],
@@ -191,9 +203,12 @@ public sealed class AnnotationModel
             GroupId = newId ? null : GroupId,
             IsLocked = IsLocked,
             IsVisible = IsVisible,
+            HasPopup = HasPopup,
+            IsPopupOpen = IsPopupOpen,
+            PopupBoundsPdf = PopupBoundsPdf is { } pb ? new PdfRect(pb.X + offsetX, pb.Y + offsetY, pb.Width, pb.Height) : null,
             ImageBytesPng = ImageBytesPng is null ? null : [.. ImageBytesPng],
             CustomColumns = new Dictionary<string, string>(CustomColumns, StringComparer.OrdinalIgnoreCase),
-            Replies = [.. Replies.Select(r => new AnnotationReply { Id = r.Id, Author = r.Author, Contents = r.Contents, CreatedUtc = r.CreatedUtc })]
+            Replies = [.. Replies.Select(r => new AnnotationReply { Id = r.Id, Author = r.Author, Contents = r.Contents, CreatedUtc = r.CreatedUtc, ModifiedUtc = r.ModifiedUtc, ReplyType = r.ReplyType })]
         };
     }
 }

@@ -46,14 +46,6 @@
           }
         }
       },
-      "empira.License/7.0.0": {
-        "runtime": {
-          "lib/netstandard2.0/PdfSharp.License.dll": {
-            "assemblyVersion": "7.0.0.0",
-            "fileVersion": "7.0.0.8000"
-          }
-        }
-      },
       "Microsoft.Data.Sqlite/11.0.1": {
         "dependencies": {
           "Microsoft.Data.Sqlite.Core": "11.0.1",
@@ -102,47 +94,46 @@
           }
         }
       },
-      "PDFsharp/6.5.1": {
+      "PDFsharp/6.2.4": {
         "dependencies": {
-          "Microsoft.Extensions.Logging.Abstractions": "8.0.3",
-          "empira.License": "7.0.0"
+          "Microsoft.Extensions.Logging.Abstractions": "8.0.3"
         },
         "runtime": {
           "lib/net10.0/PdfSharp.BarCodes.dll": {
-            "assemblyVersion": "6.5.1.0",
-            "fileVersion": "6.5.1.7955"
+            "assemblyVersion": "6.2.4.0",
+            "fileVersion": "6.2.4.7675"
           },
           "lib/net10.0/PdfSharp.Charting.dll": {
-            "assemblyVersion": "6.5.1.0",
-            "fileVersion": "6.5.1.7955"
+            "assemblyVersion": "6.2.4.0",
+            "fileVersion": "6.2.4.7675"
           },
           "lib/net10.0/PdfSharp.Cryptography.dll": {
-            "assemblyVersion": "6.5.1.0",
-            "fileVersion": "6.5.1.7955"
+            "assemblyVersion": "6.2.4.0",
+            "fileVersion": "6.2.4.7675"
           },
           "lib/net10.0/PdfSharp.Quality.dll": {
-            "assemblyVersion": "6.5.1.0",
-            "fileVersion": "6.5.1.7955"
+            "assemblyVersion": "6.2.4.0",
+            "fileVersion": "6.2.4.7675"
           },
           "lib/net10.0/PdfSharp.Shared.dll": {
-            "assemblyVersion": "6.5.1.0",
-            "fileVersion": "6.5.1.7955"
+            "assemblyVersion": "6.2.4.0",
+            "fileVersion": "6.2.4.7675"
           },
           "lib/net10.0/PdfSharp.Snippets.dll": {
-            "assemblyVersion": "6.5.1.0",
-            "fileVersion": "6.5.1.7955"
+            "assemblyVersion": "6.2.4.0",
+            "fileVersion": "6.2.4.7675"
           },
           "lib/net10.0/PdfSharp.System.dll": {
-            "assemblyVersion": "6.5.1.0",
-            "fileVersion": "6.5.1.7955"
+            "assemblyVersion": "6.2.4.0",
+            "fileVersion": "6.2.4.7675"
           },
           "lib/net10.0/PdfSharp.WPFonts.dll": {
-            "assemblyVersion": "6.5.1.0",
-            "fileVersion": "6.5.1.7955"
+            "assemblyVersion": "6.2.4.0",
+            "fileVersion": "6.2.4.7675"
           },
           "lib/net10.0/PdfSharp.dll": {
-            "assemblyVersion": "6.5.1.0",
-            "fileVersion": "6.5.1.7955"
+            "assemblyVersion": "6.2.4.0",
+            "fileVersion": "6.2.4.7675"
           }
         }
       },
@@ -398,7 +389,7 @@
       "AecPdfStudio.Core/1.0.0": {
         "dependencies": {
           "Microsoft.Data.Sqlite": "11.0.1",
-          "PDFsharp": "6.5.1",
+          "PDFsharp": "6.2.4",
           "bblanchon.PDFium.Win32": "161.0.8206"
         },
         "runtime": {
@@ -442,13 +433,6 @@
       "path": "communitytoolkit.mvvm/8.4.2",
       "hashPath": "communitytoolkit.mvvm.8.4.2.nupkg.sha512"
     },
-    "empira.License/7.0.0": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-2jIKI2POPgf0LU7whschdoB2XCicGIbMBIxRdKCCMWC+4cMSRvuJBHSJhEA++G2gaz2jf3YbNkn9f0/lHM1d7Q==",
-      "path": "empira.license/7.0.0",
-      "hashPath": "empira.license.7.0.0.nupkg.sha512"
-    },
     "Microsoft.Data.Sqlite/11.0.1": {
       "type": "package",
       "serviceable": true,
@@ -484,12 +468,12 @@
       "path": "microsoft.extensions.logging.abstractions/8.0.3",
       "hashPath": "microsoft.extensions.logging.abstractions.8.0.3.nupkg.sha512"
     },
-    "PDFsharp/6.5.1": {
+    "PDFsharp/6.2.4": {
       "type": "package",
       "serviceable": true,
-      "sha512": "sha512-qKeMhMOBGkE5RODLFATLsH8aeDHgHNvxryHzLxH9cEzMH9j4TJkM2c30L81bJwxfdg235IJlcqzwdE9KZcoYgQ==",
-      "path": "pdfsharp/6.5.1",
-      "hashPath": "pdfsharp.6.5.1.nupkg.sha512"
+      "sha512": "sha512-GhTr9F1uOYXHCIEOB5PXIgqn5a8WLsJL2m0eewTA0IvY1j6N4HGXHKKmEyB90/N6vrjmYamf41V9zbmdW2HY3g==",
+      "path": "pdfsharp/6.2.4",
+      "hashPath": "pdfsharp.6.2.4.nupkg.sha512"
     },
     "Serilog/4.4.2": {
       "type": "package",

@@ -22,16 +22,17 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
             </Button>
             <Button Content="Assign Markup" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding AssignSelectedToLayerCommand}" CommandParameter="{Binding SelectedItem, ElementName=LayersList}" IsEnabled="{Binding HasOpenDocument}" ToolTip="Assign selected markup(s) to selected layer" />
+            <Button Content="Set Active" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding SetActiveMarkupLayerCommand}" CommandParameter="{Binding SelectedItem, ElementName=LayersList}" IsEnabled="{Binding HasOpenDocument}" ToolTip="Set or clear Active Markup Layer for new annotations" />
         </StackPanel>
 
         <!-- Column Headers -->
         <Grid Grid.Row="1" Background="{StaticResource AppChromeBrush}" Margin="0,0,0,1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="26" />
+                <ColumnDefinition Width="28" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="34" />
                 <ColumnDefinition Width="32" />
-                <ColumnDefinition Width="32" />
-                <ColumnDefinition Width="36" />
+                <ColumnDefinition Width="34" />
             </Grid.ColumnDefinitions>
             <TextBlock Grid.Column="0" Text="Vis" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" />
             <TextBlock Grid.Column="1" Text="Layer" FontSize="10" VerticalAlignment="Center" Margin="4,0" Foreground="{StaticResource TextSecondaryBrush}" />
@@ -44,27 +45,56 @@
         <ListBox x:Name="LayersList"
                  Grid.Row="2"
                  ItemsSource="{Binding SelectedTab.Layers}"
+                 Tag="{Binding}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  Background="Transparent"
                  BorderThickness="0"
                  Foreground="{StaticResource TextPrimaryBrush}">
+            <ListBox.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Set / Clear Active Markup Layer"
+                              Command="{Binding PlacementTarget.Tag.SetActiveMarkupLayerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="Assign Selected Markup(s) to Layer"
+                              Command="{Binding PlacementTarget.Tag.AssignSelectedToLayerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <Separator />
+                    <MenuItem Header="Rename Layer..."
+                              Command="{Binding PlacementTarget.Tag.RenameLayerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="Delete Layer"
+                              Command="{Binding PlacementTarget.Tag.DeleteLayerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                              CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </ContextMenu>
+            </ListBox.ContextMenu>
             <ListBox.ItemContainerStyle>
                 <Style TargetType="ListBoxItem">
                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                     <Setter Property="Padding" Value="2,3" />
+                    <Style.Triggers>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter Property="Background" Value="{StaticResource HoverSurfaceBrush}" />
+                        </Trigger>
+                    </Style.Triggers>
                 </Style>
             </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="26" />
+                            <ColumnDefinition Width="28" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="34" />
                             <ColumnDefinition Width="32" />
-                            <ColumnDefinition Width="32" />
-                            <ColumnDefinition Width="36" />
+                            <ColumnDefinition Width="34" />
                         </Grid.ColumnDefinitions>
                         <CheckBox Grid.Column="0" IsChecked="{Binding IsVisible}" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="Toggle Layer Visibility" />
-                        <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" FontSize="11.5" Margin="4,0" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0">
+                            <TextBlock Text="&#x25CF;" FontSize="9" Foreground="{StaticResource AccentBlueBrush}" Margin="0,0,4,0" VerticalAlignment="Center"
+                                       Visibility="{Binding IsActiveMarkupLayer, Converter={StaticResource BoolToVis}}"
+                                       ToolTip="Active Markup Layer" />
+                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
                         <CheckBox Grid.Column="2" IsChecked="{Binding IsLocked}" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="Lock Layer" />
                         <CheckBox Grid.Column="3" IsChecked="{Binding AllowPrint}" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="Allow Print" />
                         <CheckBox Grid.Column="4" IsChecked="{Binding AllowExport}" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="Allow Export" />

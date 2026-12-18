@@ -12,6 +12,7 @@ public sealed class PdfLayerModel
     public bool AllowPrint { get; set; } = true;
     public bool AllowExport { get; set; } = true;
     public string? ParentId { get; set; }
+    public int? PdfObjectNumber { get; set; }
 }
 
 /// <summary>
@@ -49,3 +50,27 @@ public sealed record TextSearchResult(
     int PageNumber,
     string Snippet,
     PdfRect MatchRectPdf);
+
+/// <summary>
+/// Represents an embedded 3D annotation / U3D / PRC resource detected in a PDF.
+/// </summary>
+public sealed class Pdf3DNodeModel
+{
+    public string Id { get; init; } = Guid.NewGuid().ToString("N");
+    public int PageNumber { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public string Format { get; init; } = "3D";
+    public bool IsVisible { get; set; } = true;
+}
+
+/// <summary>
+/// Represents a detected PDF JavaScript entry (document-level, page-level, or annotation-level) for safe read-only inspection.
+/// </summary>
+public sealed class PdfJavaScriptEntry
+{
+    public string Scope { get; init; } = "Document";
+    public string Name { get; init; } = string.Empty;
+    public string Trigger { get; init; } = string.Empty;
+    public string ScriptPreview { get; init; } = string.Empty;
+    public bool IsExecutionSupported => false;
+}

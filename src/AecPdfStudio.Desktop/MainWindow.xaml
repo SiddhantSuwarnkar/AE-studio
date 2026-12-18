@@ -4,10 +4,12 @@
         xmlns:models="clr-namespace:AecPdfStudio.Core.Models;assembly=AecPdfStudio.Core"
         xmlns:controls="clr-namespace:AecPdfStudio.Desktop.Controls"
         Title="AEC PDF Studio"
-        Width="1480"
-        Height="900"
-        MinWidth="960"
-        MinHeight="600"
+        Width="1200"
+        Height="760"
+        MinWidth="800"
+        MinHeight="520"
+        ResizeMode="CanResize"
+        WindowState="Maximized"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource AppChromeBrush}"
         Foreground="{StaticResource TextPrimaryBrush}">
@@ -16,6 +18,7 @@
         <KeyBinding Key="O" Modifiers="Control" Command="{Binding OpenDocumentCommand}" />
         <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveDocumentCommand}" />
         <KeyBinding Key="S" Modifiers="Control+Shift" Command="{Binding SaveDocumentAsCommand}" />
+        <KeyBinding Key="P" Modifiers="Control" Command="{Binding PrintDocumentCommand}" />
         <KeyBinding Key="W" Modifiers="Control" Command="{Binding CloseActiveTabCommand}" />
         <KeyBinding Key="F4" Modifiers="Control" Command="{Binding CloseActiveTabCommand}" />
         <KeyBinding Key="Z" Modifiers="Control" Command="{Binding UndoCommand}" />
@@ -53,7 +56,7 @@
                 <MenuItem Header="Save _As..." InputGestureText="Ctrl+Shift+S" Command="{Binding SaveDocumentAsCommand}" />
                 <MenuItem Header="_Close Tab" InputGestureText="Ctrl+W" Command="{Binding CloseActiveTabCommand}" />
                 <Separator />
-                <MenuItem Header="Print... (Planned)" Command="{Binding ShowPlaceholderNoticeCommand}" CommandParameter="File > Print" />
+                <MenuItem Header="_Print..." InputGestureText="Ctrl+P" Command="{Binding PrintDocumentCommand}" />
                 <Separator />
                 <MenuItem Header="E_xit" Click="OnExitClick" />
             </MenuItem>
@@ -233,7 +236,7 @@
                 MinHeight="30">
             <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Border Background="{StaticResource AppChromeBrush}" CornerRadius="2" Padding="6,2" Margin="0,0,10,0">
-                    <TextBlock Text="{Binding ActiveCursorTool, StringFormat='Active: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" />
+                    <TextBlock Text="{Binding ActiveCursorTool, StringFormat='Active: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AccentBlueBrush}" />
                 </Border>
 
                 <!-- Text Controls -->

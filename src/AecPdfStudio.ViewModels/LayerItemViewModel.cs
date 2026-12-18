@@ -37,6 +37,9 @@ public sealed partial class LayerItemViewModel : ObservableObject
         }
     }
 
+    [ObservableProperty]
+    private bool _isActiveMarkupLayer;
+
     public bool IsLocked
     {
         get => Model.IsLocked;
@@ -45,6 +48,7 @@ public sealed partial class LayerItemViewModel : ObservableObject
             if (Model.IsLocked == value) return;
             Model.IsLocked = value;
             OnPropertyChanged();
+            LockChanged?.Invoke(this);
         }
     }
 
@@ -56,6 +60,7 @@ public sealed partial class LayerItemViewModel : ObservableObject
             if (Model.AllowPrint == value) return;
             Model.AllowPrint = value;
             OnPropertyChanged();
+            PrintOrExportChanged?.Invoke(this);
         }
     }
 
@@ -67,8 +72,11 @@ public sealed partial class LayerItemViewModel : ObservableObject
             if (Model.AllowExport == value) return;
             Model.AllowExport = value;
             OnPropertyChanged();
+            PrintOrExportChanged?.Invoke(this);
         }
     }
 
     public event Action<LayerItemViewModel>? VisibilityChanged;
+    public event Action<LayerItemViewModel>? LockChanged;
+    public event Action<LayerItemViewModel>? PrintOrExportChanged;
 }

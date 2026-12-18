@@ -21,6 +21,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly IPasswordPromptService _passwordPrompt;
     private readonly IUserNotificationService _notifications;
     private readonly IWorkspaceLogService _log;
+    private readonly IPdfPrintService? _printService;
 
     private List<AnnotationModel> _clipboard = [];
     private AnnotationStyle? _formatPainterStyle;
@@ -34,7 +35,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ISaveFileDialogService saveFileDialogService,
         IPasswordPromptService passwordPrompt,
         IUserNotificationService notifications,
-        IWorkspaceLogService log)
+        IWorkspaceLogService log,
+        IPdfPrintService? printService = null)
     {
         _documentService = documentService;
         _pdfEngine = pdfEngine;
@@ -44,6 +46,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _passwordPrompt = passwordPrompt;
         _notifications = notifications;
         _log = log;
+        _printService = printService;
 
         MarkupsList = new MarkupsListViewModel(persistence, saveFileDialogService, notifications);
         ToolChest = new ToolChestViewModel(toolChestService, saveFileDialogService);
@@ -64,6 +67,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         MarkupsList.MarkupActivated += item =>
         {
             NavigateToPage(item.PageNumber);
+            NavigateToMarkupRequested?.Invoke(item);
             SyncDynamicPropertiesFromSelection();
         };
 
@@ -87,6 +91,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<string> StatusOptions { get; } = ["None", "Accepted", "Rejected", "Cancelled", "Completed"];
 
     public event Action<int>? ScrollToPageRequested;
+    public event Action<AnnotationItemViewModel>? NavigateToMarkupRequested;
     public event Func<(double Width, double Height)>? ViewportSizeRequested;
     public event Action? OverlayInvalidated;
 
@@ -101,6 +106,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyCanExecuteChangedFor(nameof(SaveDocumentCommand))]
     [NotifyCanExecuteChangedFor(nameof(SaveDocumentAsCommand))]
     [NotifyCanExecuteChangedFor(nameof(FlattenDocumentCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PrintDocumentCommand))]
     [NotifyCanExecuteChangedFor(nameof(ZoomInCommand))]
     [NotifyCanExecuteChangedFor(nameof(ZoomOutCommand))]
     [NotifyCanExecuteChangedFor(nameof(ResetZoomCommand))]
@@ -218,6 +224,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         UndoCommand.NotifyCanExecuteChanged();
         RedoCommand.NotifyCanExecuteChanged();
         SyncDynamicPropertiesFromSelection();
+        MarkupsList.SyncSelectionFromCanvas(SelectedAnnotation);
         MarkupsList.RefreshFilter();
         OverlayInvalidated?.Invoke();
     }
@@ -239,12 +246,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         foreach (var item in SelectedTab.SelectedAnnotations)
         {
-            if (item.IsLocked) continue;
+            if (SelectedTab.IsAnnotationEffectivelyLocked(item)) continue;
             var oldStyle = item.Model.Style.Clone();
+            item.Model.IsAppearanceDirty = true;
             SelectedTab.UndoRedo.Execute(new UpdateAnnotationStyleCommand(item.Model, oldStyle, ActiveStyle.Clone()));
             item.NotifyAllChanged();
         }
 
+        _ = SelectedTab.SuppressAndInvalidatePagesAsync(SelectedTab.SelectedAnnotations);
         MarkupsList.RefreshFilter();
         OverlayInvalidated?.Invoke();
     }
@@ -270,10 +279,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void HandleCanvasClickForFormatPainter(AnnotationItemViewModel target)
     {
-        if (_formatPainterStyle is null || target.IsLocked || SelectedTab is null) return;
+        if (_formatPainterStyle is null || SelectedTab is null || SelectedTab.IsAnnotationEffectivelyLocked(target)) return;
         var oldStyle = target.Model.Style.Clone();
+        target.Model.IsAppearanceDirty = true;
         SelectedTab.UndoRedo.Execute(new UpdateAnnotationStyleCommand(target.Model, oldStyle, _formatPainterStyle.Clone()));
         target.NotifyAllChanged();
+        _ = SelectedTab.SuppressAndInvalidatePagesAsync([target]);
         _formatPainterStyle = null;
         SetCursorTool("Select");
         StatusMessage = $"Format Painter applied to {target.Subject}.";
@@ -445,11 +456,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var tempSrc = Path.Combine(Path.GetTempPath(), $"flat_src_{Guid.NewGuid():N}.pdf");
             try
             {
-                await _documentService.SaveDocumentAsync(
+                var exportBytes = await _persistence.BuildLayerFilteredPdfBytesAsync(
                     SelectedTab.FilePath,
-                    tempSrc,
+                    password: null,
                     [.. SelectedTab.Annotations.Select(a => a.Model)],
-                    [.. SelectedTab.Layers.Select(l => l.Model)]);
+                    [.. SelectedTab.Layers.Select(l => l.Model)],
+                    forPrint: false,
+                    forExport: true);
+                await File.WriteAllBytesAsync(tempSrc, exportBytes);
                 await _pdfEngine.FlattenDocumentAsync(tempSrc, path);
             }
             finally
@@ -462,6 +476,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _log.Error("Flatten failed.", ex);
             _notifications.ShowError("Flatten Failed", ex.Message);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(HasOpenDocument))]
+    private async Task PrintDocumentAsync()
+    {
+        if (SelectedTab is null || _printService is null) return;
+        try
+        {
+            var printed = await _printService.PrintDocumentAsync(
+                SelectedTab.FilePath,
+                SelectedTab.FileName,
+                [.. SelectedTab.Annotations.Select(a => a.Model)],
+                [.. SelectedTab.Layers.Select(l => l.Model)]);
+            if (printed)
+                StatusMessage = $"Sent '{SelectedTab.FileName}' to printer.";
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Print failed.", ex);
+            _notifications.ShowError("Print Failed", ex.Message);
         }
     }
 
@@ -571,6 +606,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         SelectedTab?.AssignSelectedToLayer(layer);
         StatusMessage = layer is null ? "Cleared layer assignment." : $"Assigned selection to layer '{layer.Name}'.";
+    }
+
+    [RelayCommand]
+    private void SetActiveMarkupLayer(LayerItemViewModel? layer)
+    {
+        if (SelectedTab is null) return;
+        SelectedTab.ActiveMarkupLayer = ReferenceEquals(SelectedTab.ActiveMarkupLayer, layer) ? null : layer;
+        StatusMessage = SelectedTab.ActiveMarkupLayer is null
+            ? "Active markup layer cleared (new markups are unlayered)."
+            : $"Active markup layer: '{SelectedTab.ActiveMarkupLayer.Name}'.";
     }
 
     [RelayCommand(CanExecute = nameof(HasOpenDocument))]

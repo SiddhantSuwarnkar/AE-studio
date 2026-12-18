@@ -24,6 +24,8 @@
     <SolidColorBrush x:Key="AccentBlueHoverBrush" Color="{StaticResource AccentBlueHoverColor}" />
     <SolidColorBrush x:Key="PlaceholderBadgeBrush" Color="{StaticResource PlaceholderBadgeColor}" />
 
+    <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
     <Style x:Key="CompactToolbarButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />

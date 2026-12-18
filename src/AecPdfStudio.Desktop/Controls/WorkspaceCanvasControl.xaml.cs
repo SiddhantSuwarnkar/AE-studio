@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using AecPdfStudio.Core.Annotations;
 using AecPdfStudio.ViewModels;
 
 namespace AecPdfStudio.Desktop.Controls;
@@ -30,6 +31,7 @@ public partial class WorkspaceCanvasControl : UserControl
         {
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
             _vm.ScrollToPageRequested -= OnScrollToPageRequested;
+            _vm.NavigateToMarkupRequested -= OnNavigateToMarkupRequested;
             _vm.ViewportSizeRequested -= OnViewportSizeRequested;
         }
 
@@ -38,6 +40,7 @@ public partial class WorkspaceCanvasControl : UserControl
         {
             _vm.PropertyChanged += OnViewModelPropertyChanged;
             _vm.ScrollToPageRequested += OnScrollToPageRequested;
+            _vm.NavigateToMarkupRequested += OnNavigateToMarkupRequested;
             _vm.ViewportSizeRequested += OnViewportSizeRequested;
             AttachSelectedTab(_vm.SelectedTab);
         }
@@ -72,7 +75,7 @@ public partial class WorkspaceCanvasControl : UserControl
 
     private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(DocumentTabViewModel.ZoomPercent) or nameof(DocumentTabViewModel.RotationDegrees))
+        if (e.PropertyName is nameof(DocumentTabViewModel.ZoomPercent) or nameof(DocumentTabViewModel.RotationDegrees) or nameof(DocumentTabViewModel.LayerRenderVersion))
         {
             Dispatcher.BeginInvoke(TriggerVisiblePageRenders);
         }
@@ -92,6 +95,35 @@ public partial class WorkspaceCanvasControl : UserControl
         }
 
         _suppressScrollPageUpdate = true;
+        PageScrollViewer.ScrollToVerticalOffset(targetY);
+        Dispatcher.BeginInvoke(() =>
+        {
+            _suppressScrollPageUpdate = false;
+            TriggerVisiblePageRenders();
+        });
+    }
+
+    private void OnNavigateToMarkupRequested(AnnotationItemViewModel item)
+    {
+        if (_observedTab is null || item.PageIndex < 0 || item.PageIndex >= _observedTab.Pages.Count) return;
+
+        double pageTopY = 0;
+        for (var i = 0; i < item.PageIndex; i++)
+            pageTopY += _observedTab.Pages[i].DisplayHeight + 14;
+
+        var pageVm = _observedTab.Pages[item.PageIndex];
+        var (sx, sy, sw, sh) = PdfCoordinateTransform.PdfRectToScreen(
+            item.Model.BoundsPdf,
+            pageVm.Info.WidthPoints,
+            pageVm.Info.HeightPoints,
+            _observedTab.ZoomPercent,
+            _observedTab.RotationDegrees);
+
+        var targetX = Math.Max(0, sx + sw / 2.0 - PageScrollViewer.ViewportWidth / 2.0);
+        var targetY = Math.Max(0, pageTopY + sy + sh / 2.0 - PageScrollViewer.ViewportHeight / 2.0);
+
+        _suppressScrollPageUpdate = true;
+        PageScrollViewer.ScrollToHorizontalOffset(targetX);
         PageScrollViewer.ScrollToVerticalOffset(targetY);
         Dispatcher.BeginInvoke(() =>
         {

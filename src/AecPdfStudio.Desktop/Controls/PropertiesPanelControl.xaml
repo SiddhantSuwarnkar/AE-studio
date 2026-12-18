@@ -38,10 +38,10 @@
                     <TextBlock Text="SELECTED MARKUP"
                                FontSize="10.5"
                                FontWeight="SemiBold"
-                               Foreground="{StaticResource AccentBrush}"
+                               Foreground="{StaticResource AccentBlueBrush}"
                                Margin="0,0,0,8" />
 
-                    <Grid Margin="0,0,0,10">
+                    <Grid Margin="0,0,0,10" IsEnabled="{Binding SelectedAnnotation.IsEditable}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="72" />
                             <ColumnDefinition Width="*" />
@@ -59,27 +59,29 @@
                         <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedAnnotation.TypeDisplay}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="0,3" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="Subject:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding SelectedAnnotation.Subject, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="4,2" Margin="0,2" />
+                        <TextBox Grid.Row="1" Grid.Column="1" IsEnabled="{Binding SelectedAnnotation.IsEditable}" Text="{Binding SelectedAnnotation.Subject, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="4,2" Margin="0,2" />
 
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="Author:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
-                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding SelectedAnnotation.Author, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="4,2" Margin="0,2" />
+                        <TextBox Grid.Row="2" Grid.Column="1" IsEnabled="{Binding SelectedAnnotation.IsEditable}" Text="{Binding SelectedAnnotation.Author, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Padding="4,2" Margin="0,2" />
 
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Status:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
-                        <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding StatusOptions}" SelectedItem="{Binding SelectedAnnotation.Status}" FontSize="11" Margin="0,2" />
+                        <ComboBox Grid.Row="3" Grid.Column="1" IsEnabled="{Binding SelectedAnnotation.IsEditable}" ItemsSource="{Binding StatusOptions}" SelectedItem="{Binding SelectedAnnotation.Status}" FontSize="11" Margin="0,2" />
 
                         <TextBlock Grid.Row="4" Grid.Column="0" Text="Layer:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
                         <ComboBox x:Name="LayerCombo" Grid.Row="4" Grid.Column="1"
+                                  IsEnabled="{Binding SelectedAnnotation.IsEditable}"
                                   ItemsSource="{Binding SelectedTab.Layers}"
                                   DisplayMemberPath="Name"
                                   SelectionChanged="LayerCombo_SelectionChanged"
                                   FontSize="11" Margin="0,2" />
 
                         <TextBlock Grid.Row="5" Grid.Column="0" Text="Locked:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,3" />
-                        <CheckBox Grid.Row="5" Grid.Column="1" IsChecked="{Binding SelectedAnnotation.IsLocked}" Content="Lock position &amp; style" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,4" />
+                        <CheckBox Grid.Row="5" Grid.Column="1" IsEnabled="{Binding SelectedAnnotation.IsLayerUnlocked}" IsChecked="{Binding SelectedAnnotation.IsLocked}" Content="Lock position &amp; style" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,4" />
                     </Grid>
 
                     <TextBlock Text="Comments / Text:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,3" />
-                    <TextBox Text="{Binding SelectedAnnotation.Contents, UpdateSourceTrigger=PropertyChanged}"
+                    <TextBox IsEnabled="{Binding SelectedAnnotation.IsEditable}"
+                             Text="{Binding SelectedAnnotation.Contents, UpdateSourceTrigger=PropertyChanged}"
                              AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" MaxHeight="110"
                              VerticalScrollBarVisibility="Auto" FontSize="11" Padding="4" Margin="0,0,0,10" />
 
@@ -89,7 +91,7 @@
                                Foreground="{StaticResource TextSecondaryBrush}"
                                Margin="0,0,0,6" />
 
-                    <Grid Margin="0,0,0,10">
+                    <Grid Margin="0,0,0,10" IsEnabled="{Binding SelectedAnnotation.IsEditable}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="72" />
                             <ColumnDefinition Width="*" />

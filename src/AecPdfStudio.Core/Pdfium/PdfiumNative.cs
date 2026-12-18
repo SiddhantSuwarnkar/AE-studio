@@ -43,6 +43,12 @@ internal static partial class PdfiumNative
         [MarshalAs(UnmanagedType.LPUTF8Str)] string filePath,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string? password);
 
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    public static extern IntPtr FPDF_LoadMemDocument(
+        IntPtr dataBuf,
+        int size,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? password);
+
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern uint FPDF_GetLastError();
 
@@ -161,4 +167,30 @@ internal static partial class PdfiumNative
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool FPDF_SaveAsCopy(IntPtr document, ref FPDF_FILEWRITE pFileWrite, uint flags);
+
+    // Annotation inspection & render suppression (fpdf_annot.h)
+    public const int FPDF_ANNOT_FLAG_HIDDEN = 2;
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int FPDFPage_GetAnnotCount(IntPtr page);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr FPDFPage_GetAnnot(IntPtr page, int index);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void FPDFPage_CloseAnnot(IntPtr annot);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    public static extern uint FPDFAnnot_GetStringValue(
+        IntPtr annot,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string key,
+        byte[]? buffer,
+        uint buflen);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int FPDFAnnot_GetFlags(IntPtr annot);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool FPDFAnnot_SetFlags(IntPtr annot, int flags);
 }

@@ -27,12 +27,41 @@ public interface IPdfDocumentSession : IDisposable
         string query,
         bool matchCase,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<PdfRect>> GetTextQuadsInRectAsync(
+        int pageIndex,
+        PdfRect selectionRectPdf,
+        CancellationToken cancellationToken = default);
+
+    Task ApplyLayerVisibilityAsync(
+        IReadOnlyList<PdfLayerModel> layers,
+        CancellationToken cancellationToken = default);
+
+    Task SuppressAnnotationInRenderAsync(
+        int pageIndex,
+        string annotationId,
+        CancellationToken cancellationToken = default);
+
+    Task SetAnnotationHiddenInRenderAsync(
+        int pageIndex,
+        string annotationId,
+        bool hidden,
+        CancellationToken cancellationToken = default);
+
+    Task SetAnnotationsHiddenInRenderBatchAsync(
+        IReadOnlyDictionary<(int PageIndex, string AnnotationId), bool> hiddenStates,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IPdfEngineService : IDisposable
 {
     Task<IPdfDocumentSession> OpenDocumentAsync(
         string filePath,
+        string? password = null,
+        CancellationToken cancellationToken = default);
+
+    Task<IPdfDocumentSession> OpenMemoryDocumentAsync(
+        byte[] pdfBytes,
         string? password = null,
         CancellationToken cancellationToken = default);
 

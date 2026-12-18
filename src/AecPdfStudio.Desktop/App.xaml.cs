@@ -58,6 +58,7 @@ public partial class App : Application
         services.AddSingleton<IWorkspaceLogService, SerilogWorkspaceLogService>();
         services.AddSingleton<IPdfEngineService, PdfiumEngineService>();
         services.AddSingleton<IPdfPersistenceService, PdfSharpPersistenceService>();
+        services.AddSingleton<IPdfPrintService, WpfPdfPrintService>();
         services.AddSingleton<IToolChestService, SqliteToolChestService>();
         services.AddSingleton<IFileDialogService, WpfFileDialogService>();
         services.AddSingleton<ISaveFileDialogService, WpfSaveFileDialogService>();

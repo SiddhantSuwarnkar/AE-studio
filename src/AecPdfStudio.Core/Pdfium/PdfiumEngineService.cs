@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using AecPdfStudio.Core.Models;
+using AecPdfStudio.Core.PdfSharp;
 using AecPdfStudio.Core.Services;
 
 namespace AecPdfStudio.Core.Pdfium;
@@ -11,19 +12,20 @@ namespace AecPdfStudio.Core.Pdfium;
 public sealed class PdfiumEngineService : IPdfEngineService
 {
     private static readonly Lock LibraryLock = new();
-    private static int _refCount;
+    private static readonly SemaphoreSlim GlobalPdfiumGate = new(1, 1);
+    private static bool _libraryInitialized;
     private bool _disposed;
 
     public PdfiumEngineService()
     {
         lock (LibraryLock)
         {
-            if (_refCount == 0)
+            if (!_libraryInitialized)
             {
                 var config = new PdfiumNative.FPDF_LIBRARY_CONFIG { version = 2 };
                 PdfiumNative.FPDF_InitLibraryWithConfig(ref config);
+                _libraryInitialized = true;
             }
-            _refCount++;
         }
     }
 
@@ -47,8 +49,10 @@ public sealed class PdfiumEngineService : IPdfEngineService
         return Task.Run<IPdfDocumentSession>(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            var docHandle = PdfiumNative.FPDF_LoadDocument(filePath, password);
+            GlobalPdfiumGate.Wait(cancellationToken);
+            try
+            {
+                var docHandle = PdfiumNative.FPDF_LoadDocument(filePath, password);
             if (docHandle == IntPtr.Zero)
             {
                 var err = PdfiumNative.FPDF_GetLastError();
@@ -88,7 +92,9 @@ public sealed class PdfiumEngineService : IPdfEngineService
 
                 return new PdfiumDocumentSession(
                     filePath,
+                    password,
                     docHandle,
+                    IntPtr.Zero,
                     pages,
                     ReadMetaText(docHandle, "Title"),
                     ReadMetaText(docHandle, "Author"),
@@ -99,6 +105,78 @@ public sealed class PdfiumEngineService : IPdfEngineService
             {
                 PdfiumNative.FPDF_CloseDocument(docHandle);
                 throw;
+            }
+            }
+            finally
+            {
+                GlobalPdfiumGate.Release();
+            }
+        }, cancellationToken);
+    }
+
+    public Task<IPdfDocumentSession> OpenMemoryDocumentAsync(
+        byte[] pdfBytes,
+        string? password = null,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(pdfBytes);
+
+        return Task.Run<IPdfDocumentSession>(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            GlobalPdfiumGate.Wait(cancellationToken);
+            try
+            {
+            var memPtr = Marshal.AllocHGlobal(pdfBytes.Length);
+            Marshal.Copy(pdfBytes, 0, memPtr, pdfBytes.Length);
+
+            var docHandle = PdfiumNative.FPDF_LoadMemDocument(memPtr, pdfBytes.Length, password);
+            if (docHandle == IntPtr.Zero)
+            {
+                var err = PdfiumNative.FPDF_GetLastError();
+                Marshal.FreeHGlobal(memPtr);
+                throw MapPdfiumError(err, "memory.pdf", password is not null);
+            }
+
+            try
+            {
+                var pageCount = PdfiumNative.FPDF_GetPageCount(docHandle);
+                var pages = new List<PdfPageInfo>(pageCount);
+                for (var i = 0; i < pageCount; i++)
+                {
+                    var pageHandle = PdfiumNative.FPDF_LoadPage(docHandle, i);
+                    if (pageHandle == IntPtr.Zero) { pages.Add(new PdfPageInfo(i, 612, 792)); continue; }
+                    try
+                    {
+                        var w = PdfiumNative.FPDF_GetPageWidthF(pageHandle);
+                        var h = PdfiumNative.FPDF_GetPageHeightF(pageHandle);
+                        pages.Add(new PdfPageInfo(i, w > 0 ? w : 612, h > 0 ? h : 792));
+                    }
+                    finally { PdfiumNative.FPDF_ClosePage(pageHandle); }
+                }
+
+                return new PdfiumDocumentSession(
+                    "memory.pdf",
+                    password,
+                    docHandle,
+                    memPtr,
+                    pages,
+                    ReadMetaText(docHandle, "Title"),
+                    ReadMetaText(docHandle, "Author"),
+                    ReadMetaText(docHandle, "Subject"),
+                    ReadMetaText(docHandle, "Creator"));
+            }
+            catch
+            {
+                PdfiumNative.FPDF_CloseDocument(docHandle);
+                Marshal.FreeHGlobal(memPtr);
+                throw;
+            }
+            }
+            finally
+            {
+                GlobalPdfiumGate.Release();
             }
         }, cancellationToken);
     }
@@ -139,16 +217,17 @@ public sealed class PdfiumEngineService : IPdfEngineService
         return Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var docHandle = PdfiumNative.FPDF_LoadDocument(sourcePath, null);
-            if (docHandle == IntPtr.Zero)
-                throw MapPdfiumError(PdfiumNative.FPDF_GetLastError(), sourcePath, false);
-
+            GlobalPdfiumGate.Wait(cancellationToken);
+            var docHandle = IntPtr.Zero;
             var tempPath = Path.Combine(
                 Path.GetDirectoryName(targetPath) ?? Path.GetTempPath(),
                 $".tmp_flat_{Guid.NewGuid():N}.pdf");
 
             try
             {
+                docHandle = PdfiumNative.FPDF_LoadDocument(sourcePath, null);
+                if (docHandle == IntPtr.Zero)
+                    throw MapPdfiumError(PdfiumNative.FPDF_GetLastError(), sourcePath, false);
                 var count = PdfiumNative.FPDF_GetPageCount(docHandle);
                 for (var i = 0; i < count; i++)
                 {
@@ -192,36 +271,31 @@ public sealed class PdfiumEngineService : IPdfEngineService
             }
             finally
             {
-                PdfiumNative.FPDF_CloseDocument(docHandle);
+                if (docHandle != IntPtr.Zero)
+                    PdfiumNative.FPDF_CloseDocument(docHandle);
+                GlobalPdfiumGate.Release();
             }
         }, cancellationToken);
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
         _disposed = true;
-
-        lock (LibraryLock)
-        {
-            _refCount--;
-            if (_refCount <= 0)
-            {
-                _refCount = 0;
-                PdfiumNative.FPDF_DestroyLibrary();
-            }
-        }
     }
 
     private sealed class PdfiumDocumentSession : IPdfDocumentSession
     {
-        private readonly SemaphoreSlim _renderGate = new(1, 1);
+        private readonly SemaphoreSlim _renderGate = GlobalPdfiumGate;
+        private readonly string? _password;
         private IntPtr _docHandle;
+        private IntPtr _memBuffer;
         private int _disposedFlag;
 
         public PdfiumDocumentSession(
             string filePath,
+            string? password,
             IntPtr docHandle,
+            IntPtr memBuffer,
             IReadOnlyList<PdfPageInfo> pages,
             string? title,
             string? author,
@@ -229,7 +303,9 @@ public sealed class PdfiumEngineService : IPdfEngineService
             string? creator)
         {
             FilePath = filePath;
+            _password = password;
             _docHandle = docHandle;
+            _memBuffer = memBuffer;
             Pages = pages;
             Title = title;
             Author = author;
@@ -429,6 +505,263 @@ public sealed class PdfiumEngineService : IPdfEngineService
             }
         }
 
+        public async Task<IReadOnlyList<PdfRect>> GetTextQuadsInRectAsync(
+            int pageIndex,
+            PdfRect selectionRectPdf,
+            CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposedFlag) != 0, this);
+            if (pageIndex < 0 || pageIndex >= PageCount) return [];
+
+            var target = selectionRectPdf.Normalized();
+            await _renderGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return await Task.Run<IReadOnlyList<PdfRect>>(() =>
+                {
+                    var page = PdfiumNative.FPDF_LoadPage(_docHandle, pageIndex);
+                    if (page == IntPtr.Zero) return [];
+                    try
+                    {
+                        var textPage = PdfiumNative.FPDFText_LoadPage(page);
+                        if (textPage == IntPtr.Zero) return [];
+                        try
+                        {
+                            var count = PdfiumNative.FPDFText_CountChars(textPage);
+                            var charBoxes = new List<PdfRect>();
+                            for (var i = 0; i < count; i++)
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                if (PdfiumNative.FPDFText_GetCharBox(textPage, i, out var l, out var r, out var b, out var t) == 0)
+                                    continue;
+                                var w = r - l;
+                                var h = t - b;
+                                if (w <= 0.1 || h <= 0.1) continue;
+                                var box = new PdfRect(l, b, w, h);
+                                if (target.Intersects(box))
+                                    charBoxes.Add(box);
+                            }
+
+                            if (charBoxes.Count == 0) return [];
+
+                            // Merge character boxes on the same text line into per-line quads
+                            var lines = new List<PdfRect>();
+                            foreach (var box in charBoxes.OrderByDescending(c => c.Bottom).ThenBy(c => c.Left))
+                            {
+                                var merged = false;
+                                for (var i = 0; i < lines.Count; i++)
+                                {
+                                    var line = lines[i];
+                                    var yOverlap = Math.Min(line.Top, box.Top) - Math.Max(line.Bottom, box.Bottom);
+                                    if (yOverlap >= Math.Min(line.Height, box.Height) * 0.4)
+                                    {
+                                        var nl = Math.Min(line.Left, box.Left);
+                                        var nb = Math.Min(line.Bottom, box.Bottom);
+                                        var nr = Math.Max(line.Right, box.Right);
+                                        var nt = Math.Max(line.Top, box.Top);
+                                        lines[i] = new PdfRect(nl, nb, nr - nl, nt - nb);
+                                        merged = true;
+                                        break;
+                                    }
+                                }
+                                if (!merged) lines.Add(box);
+                            }
+
+                            return lines;
+                        }
+                        finally
+                        {
+                            PdfiumNative.FPDFText_ClosePage(textPage);
+                        }
+                    }
+                    finally
+                    {
+                        PdfiumNative.FPDF_ClosePage(page);
+                    }
+                }, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _renderGate.Release();
+            }
+        }
+
+        public async Task ApplyLayerVisibilityAsync(
+            IReadOnlyList<PdfLayerModel> layers,
+            CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposedFlag) != 0, this);
+            if (!File.Exists(FilePath)) return;
+
+            await _renderGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposedFlag) != 0, this);
+
+                await Task.Run(() =>
+                {
+                    var pdfBytes = PdfSharpPersistenceService.BuildOcgVisibilityPdfBytes(FilePath, _password, layers);
+                    var newMem = Marshal.AllocHGlobal(pdfBytes.Length);
+                    Marshal.Copy(pdfBytes, 0, newMem, pdfBytes.Length);
+
+                    var newDoc = PdfiumNative.FPDF_LoadMemDocument(newMem, pdfBytes.Length, _password);
+                    if (newDoc == IntPtr.Zero)
+                    {
+                        Marshal.FreeHGlobal(newMem);
+                        return;
+                    }
+
+                    if (_docHandle != IntPtr.Zero)
+                        PdfiumNative.FPDF_CloseDocument(_docHandle);
+                    if (_memBuffer != IntPtr.Zero)
+                        Marshal.FreeHGlobal(_memBuffer);
+
+                    _docHandle = newDoc;
+                    _memBuffer = newMem;
+                }, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _renderGate.Release();
+            }
+        }
+
+        public Task SuppressAnnotationInRenderAsync(
+            int pageIndex,
+            string annotationId,
+            CancellationToken cancellationToken = default)
+            => SetAnnotationHiddenInRenderAsync(pageIndex, annotationId, hidden: true, cancellationToken);
+
+        public async Task SetAnnotationHiddenInRenderAsync(
+            int pageIndex,
+            string annotationId,
+            bool hidden,
+            CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposedFlag) != 0, this);
+            if (pageIndex < 0 || pageIndex >= PageCount || string.IsNullOrWhiteSpace(annotationId)) return;
+
+            await _renderGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposedFlag) != 0, this);
+
+                await Task.Run(() =>
+                {
+                    var page = PdfiumNative.FPDF_LoadPage(_docHandle, pageIndex);
+                    if (page == IntPtr.Zero) return;
+                    try
+                    {
+                        var count = PdfiumNative.FPDFPage_GetAnnotCount(page);
+                        for (var i = 0; i < count; i++)
+                        {
+                            var annot = PdfiumNative.FPDFPage_GetAnnot(page, i);
+                            if (annot == IntPtr.Zero) continue;
+                            try
+                            {
+                                var len = PdfiumNative.FPDFAnnot_GetStringValue(annot, "NM", null, 0);
+                                if (len <= 2) continue;
+                                var buf = new byte[len];
+                                var actual = PdfiumNative.FPDFAnnot_GetStringValue(annot, "NM", buf, len);
+                                if (actual <= 2) continue;
+                                var nm = Encoding.Unicode.GetString(buf, 0, (int)actual - 2).Trim('\0');
+                                if (string.Equals(nm, annotationId, StringComparison.Ordinal))
+                                {
+                                    var flags = PdfiumNative.FPDFAnnot_GetFlags(annot);
+                                    var newFlags = hidden
+                                        ? (flags | PdfiumNative.FPDF_ANNOT_FLAG_HIDDEN)
+                                        : (flags & ~PdfiumNative.FPDF_ANNOT_FLAG_HIDDEN);
+                                    PdfiumNative.FPDFAnnot_SetFlags(annot, newFlags);
+                                    break;
+                                }
+                            }
+                            finally
+                            {
+                                PdfiumNative.FPDFPage_CloseAnnot(annot);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        PdfiumNative.FPDF_ClosePage(page);
+                    }
+                }, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _renderGate.Release();
+            }
+        }
+
+        public async Task SetAnnotationsHiddenInRenderBatchAsync(
+            IReadOnlyDictionary<(int PageIndex, string AnnotationId), bool> hiddenStates,
+            CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposedFlag) != 0, this);
+            if (hiddenStates.Count == 0) return;
+
+            var byPage = hiddenStates.GroupBy(kv => kv.Key.PageIndex)
+                .ToDictionary(g => g.Key, g => g.ToDictionary(x => x.Key.AnnotationId, x => x.Value, StringComparer.Ordinal));
+
+            await _renderGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposedFlag) != 0, this);
+
+                await Task.Run(() =>
+                {
+                    foreach (var (pageIndex, map) in byPage)
+                    {
+                        if (pageIndex < 0 || pageIndex >= PageCount) continue;
+                        var page = PdfiumNative.FPDF_LoadPage(_docHandle, pageIndex);
+                        if (page == IntPtr.Zero) continue;
+                        try
+                        {
+                            var count = PdfiumNative.FPDFPage_GetAnnotCount(page);
+                            for (var i = 0; i < count; i++)
+                            {
+                                var annot = PdfiumNative.FPDFPage_GetAnnot(page, i);
+                                if (annot == IntPtr.Zero) continue;
+                                try
+                                {
+                                    var len = PdfiumNative.FPDFAnnot_GetStringValue(annot, "NM", null, 0);
+                                    if (len <= 2) continue;
+                                    var buf = new byte[len];
+                                    var actual = PdfiumNative.FPDFAnnot_GetStringValue(annot, "NM", buf, len);
+                                    if (actual <= 2) continue;
+                                    var nm = Encoding.Unicode.GetString(buf, 0, (int)actual - 2).Trim('\0');
+                                    if (map.TryGetValue(nm, out var hidden))
+                                    {
+                                        var flags = PdfiumNative.FPDFAnnot_GetFlags(annot);
+                                        var newFlags = hidden
+                                            ? (flags | PdfiumNative.FPDF_ANNOT_FLAG_HIDDEN)
+                                            : (flags & ~PdfiumNative.FPDF_ANNOT_FLAG_HIDDEN);
+                                        PdfiumNative.FPDFAnnot_SetFlags(annot, newFlags);
+                                    }
+                                }
+                                finally
+                                {
+                                    PdfiumNative.FPDFPage_CloseAnnot(annot);
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            PdfiumNative.FPDF_ClosePage(page);
+                        }
+                    }
+                }, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _renderGate.Release();
+            }
+        }
+
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposedFlag, 1) != 0)
@@ -444,11 +777,15 @@ public sealed class PdfiumEngineService : IPdfEngineService
                     PdfiumNative.FPDF_CloseDocument(_docHandle);
                     _docHandle = IntPtr.Zero;
                 }
+                if (_memBuffer != IntPtr.Zero)
+                {
+                    Marshal.FreeHGlobal(_memBuffer);
+                    _memBuffer = IntPtr.Zero;
+                }
             }
             finally
             {
                 _renderGate.Release();
-                _renderGate.Dispose();
             }
         }
     }

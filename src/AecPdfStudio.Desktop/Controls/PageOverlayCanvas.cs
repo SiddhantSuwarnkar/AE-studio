@@ -19,7 +19,7 @@ namespace AecPdfStudio.Desktop.Controls;
 /// </summary>
 public sealed class PageOverlayCanvas : Image
 {
-    private enum DragMode { None, CreateRect, CreateInk, Move, Resize, Rotate }
+    private enum DragMode { None, CreateRect, CreateInk, Move, Resize, Rotate, MarqueeSelect }
 
     private MainViewModel? _mainVm;
     private PageViewItemViewModel? _pageVm;
@@ -32,6 +32,7 @@ public sealed class PageOverlayCanvas : Image
     private List<PdfPoint> _polyVertices = [];
     private List<AnnotationGeometrySnapshot> _transformBefore = [];
     private int _activeHandleIndex = -1;
+    private PdfRect? _marqueePdf;
 
     public PageOverlayCanvas()
     {
@@ -117,7 +118,8 @@ public sealed class PageOverlayCanvas : Image
                     tab.RotationDegrees,
                     dpi,
                     pageAnnots,
-                    _previewModel);
+                    _previewModel,
+                    _marqueePdf);
             }
             _bitmap.AddDirtyRect(new Int32Rect(0, 0, pxW, pxH));
         }
@@ -150,7 +152,7 @@ public sealed class PageOverlayCanvas : Image
         if (e.ClickCount == 2 && _mainVm.ActiveCursorTool == "Select")
         {
             var hitEdit = HitTest(pdfPt);
-            if (hitEdit is not null && !hitEdit.IsLocked)
+            if (hitEdit is not null && !hitEdit.IsEffectivelyLocked)
             {
                 var dlg = new TextInputDialog("Edit Markup Text", "Contents:", hitEdit.Contents)
                 {
@@ -159,7 +161,9 @@ public sealed class PageOverlayCanvas : Image
                 if (dlg.ShowDialog() == true)
                 {
                     hitEdit.Contents = dlg.ResultText;
+                    hitEdit.Model.IsAppearanceDirty = true;
                     tab.IsModified = true;
+                    _ = tab.SuppressAndInvalidatePagesAsync([hitEdit]);
                     _mainVm.MarkupsList.RefreshFilter();
                     Redraw();
                 }
@@ -182,7 +186,7 @@ public sealed class PageOverlayCanvas : Image
         if (_mainVm.ActiveToolSubtype == AnnotationSubtype.Eraser)
         {
             var hitErase = HitTest(pdfPt);
-            if (hitErase is not null && !hitErase.IsLocked)
+            if (hitErase is not null && !hitErase.IsEffectivelyLocked)
             {
                 tab.SelectSingleAnnotation(hitErase, includeGroup: false);
                 tab.DeleteSelectedAnnotations();
@@ -195,7 +199,7 @@ public sealed class PageOverlayCanvas : Image
         // Select / Transform mode
         if (_mainVm.ActiveToolSubtype is null)
         {
-            if (tab.SelectedAnnotations.Count == 1 && !tab.SelectedAnnotations[0].IsLocked)
+            if (tab.SelectedAnnotations.Count == 1 && !tab.SelectedAnnotations[0].IsEffectivelyLocked)
             {
                 var sel = tab.SelectedAnnotations[0];
                 if (IsRotationHandleHit(pos, sel.Model))
@@ -230,18 +234,22 @@ public sealed class PageOverlayCanvas : Image
                 else if (!hit.IsSelected)
                     tab.SelectSingleAnnotation(hit);
 
-                if (tab.SelectedAnnotations.Any(a => !a.IsLocked))
+                if (tab.SelectedAnnotations.Any(a => !a.IsEffectivelyLocked))
                 {
                     _dragMode = DragMode.Move;
                     _dragStartDip = pos;
                     _dragStartPdf = pdfPt;
-                    _transformBefore = tab.SelectedAnnotations.Where(a => !a.IsLocked).Select(a => AnnotationGeometrySnapshot.Capture(a.Model)).ToList();
+                    _transformBefore = tab.SelectedAnnotations.Where(a => !a.IsEffectivelyLocked).Select(a => AnnotationGeometrySnapshot.Capture(a.Model)).ToList();
                     CaptureMouse();
                 }
             }
             else
             {
                 tab.ClearSelection();
+                _dragMode = DragMode.MarqueeSelect;
+                _dragStartPdf = pdfPt;
+                _marqueePdf = new PdfRect(pdfPt.X, pdfPt.Y, 1, 1);
+                CaptureMouse();
             }
 
             _mainVm.SyncDynamicPropertiesFromSelection();
@@ -344,6 +352,17 @@ public sealed class PageOverlayCanvas : Image
             return;
         }
 
+        if (_dragMode == DragMode.MarqueeSelect)
+        {
+            _marqueePdf = new PdfRect(
+                Math.Min(_dragStartPdf.X, pdfPt.X),
+                Math.Min(_dragStartPdf.Y, pdfPt.Y),
+                Math.Abs(pdfPt.X - _dragStartPdf.X),
+                Math.Abs(pdfPt.Y - _dragStartPdf.Y));
+            Redraw();
+            return;
+        }
+
         if (_dragMode == DragMode.Resize && _transformBefore.Count == 1)
         {
             var snap = _transformBefore[0];
@@ -355,7 +374,24 @@ public sealed class PageOverlayCanvas : Image
             if (_activeHandleIndex is 0 or 1 or 2) top = Math.Max(bottom + 8, pdfPt.Y);
             if (_activeHandleIndex is 5 or 6 or 7) bottom = Math.Min(top - 8, pdfPt.Y);
 
-            snap.Target.BoundsPdf = new PdfRect(left, bottom, right - left, top - bottom);
+            var newBounds = new PdfRect(left, bottom, right - left, top - bottom);
+            snap.Target.BoundsPdf = newBounds;
+
+            var oldW = Math.Max(1e-3, b.Width);
+            var oldH = Math.Max(1e-3, b.Height);
+            var sx = newBounds.Width / oldW;
+            var sy = newBounds.Height / oldH;
+            PdfPoint ScalePt(PdfPoint p) => new(newBounds.Left + (p.X - b.Left) * sx, newBounds.Bottom + (p.Y - b.Bottom) * sy);
+
+            snap.Target.VerticesPdf = snap.Vertices.Select(ScalePt).ToList();
+            snap.Target.CalloutPointsPdf = snap.CalloutPoints.Select(ScalePt).ToList();
+            snap.Target.InkStrokesPdf = snap.InkStrokes.Select(s => s.Select(ScalePt).ToList()).ToList();
+            snap.Target.QuadRectsPdf = snap.Target.QuadRectsPdf.Select(q =>
+                new PdfRect(
+                    newBounds.Left + (q.Left - b.Left) * sx,
+                    newBounds.Bottom + (q.Bottom - b.Bottom) * sy,
+                    q.Width * sx,
+                    q.Height * sy)).ToList();
             Redraw();
             return;
         }
@@ -372,16 +408,46 @@ public sealed class PageOverlayCanvas : Image
         }
     }
 
-    private void OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    private async void OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (_dragMode == DragMode.None || _mainVm?.SelectedTab is null) return;
         var tab = _mainVm.SelectedTab;
         ReleaseMouseCapture();
 
+        if (_dragMode == DragMode.MarqueeSelect)
+        {
+            if (_marqueePdf is { Width: > 4, Height: > 4 } mr)
+            {
+                var hits = tab.Annotations
+                    .Where(a => a.PageIndex == _pageVm!.PageIndex && a.IsVisible && a.Model.BoundsPdf.Intersects(mr))
+                    .ToList();
+                tab.ClearSelection();
+                foreach (var h in hits)
+                {
+                    h.IsSelected = true;
+                    tab.SelectedAnnotations.Add(h);
+                }
+                _mainVm.SyncDynamicPropertiesFromSelection();
+                _mainVm.MarkupsList.SyncSelectionFromCanvas(tab.SelectedAnnotations.FirstOrDefault());
+            }
+            _marqueePdf = null;
+            _dragMode = DragMode.None;
+            Redraw();
+            return;
+        }
+
         if (_dragMode is DragMode.Move or DragMode.Resize or DragMode.Rotate && _transformBefore.Count > 0)
         {
+            var editedItems = new List<AnnotationItemViewModel>();
+            foreach (var s in _transformBefore)
+            {
+                s.Target.IsAppearanceDirty = true;
+                var vmItem = tab.Annotations.FirstOrDefault(a => ReferenceEquals(a.Model, s.Target));
+                if (vmItem is not null) editedItems.Add(vmItem);
+            }
             var after = _transformBefore.Select(s => AnnotationGeometrySnapshot.Capture(s.Target)).ToList();
             tab.UndoRedo.Execute(new TransformAnnotationsCommand(_transformBefore, after, _dragMode.ToString()));
+            _ = tab.SuppressAndInvalidatePagesAsync(editedItems);
             _transformBefore = [];
             _dragMode = DragMode.None;
             Redraw();
@@ -418,6 +484,24 @@ public sealed class PageOverlayCanvas : Image
             if (created.BoundsPdf.Width < 10 && created.BoundsPdf.Height < 10)
             {
                 created.BoundsPdf = new PdfRect(created.BoundsPdf.X, created.BoundsPdf.Y - 24, 120, 32);
+            }
+
+            if (AnnotationModel.IsTextMarkup(created.Subtype) && tab.Model.Session is not null)
+            {
+                var quads = await tab.Model.Session.GetTextQuadsInRectAsync(_pageVm!.PageIndex, created.BoundsPdf);
+                if (quads.Count > 0)
+                {
+                    created.QuadRectsPdf = [.. quads];
+                    var minX = quads.Min(q => q.Left);
+                    var minY = quads.Min(q => q.Bottom);
+                    var maxX = quads.Max(q => q.Right);
+                    var maxY = quads.Max(q => q.Top);
+                    created.BoundsPdf = new PdfRect(minX, minY, maxX - minX, maxY - minY);
+                }
+                else
+                {
+                    created.QuadRectsPdf = [created.BoundsPdf.Normalized()];
+                }
             }
 
             tab.AddAnnotation(created);
@@ -468,6 +552,7 @@ public sealed class PageOverlayCanvas : Image
 
         var pos = e.GetPosition(this);
         var pdfPt = ScreenToPdf(pos);
+        var activeLayer = _mainVm.SelectedTab.ActiveMarkupLayer;
         var model = new AnnotationModel
         {
             PageIndex = _pageVm.PageIndex,
@@ -475,7 +560,10 @@ public sealed class PageOverlayCanvas : Image
             BoundsPdf = new PdfRect(pdfPt.X - 50, pdfPt.Y - 20, 100, 40),
             Style = preset.Style.Clone(),
             Subject = preset.Subject,
-            Contents = preset.DefaultContents
+            Contents = preset.DefaultContents,
+            LayerId = activeLayer?.Id,
+            LayerName = activeLayer?.Name ?? string.Empty,
+            IsVisible = activeLayer?.IsVisible ?? true
         };
         if (model.Subtype is AnnotationSubtype.Line or AnnotationSubtype.Arrow)
             model.VerticesPdf = [new PdfPoint(pdfPt.X - 50, pdfPt.Y), new PdfPoint(pdfPt.X + 50, pdfPt.Y)];
@@ -487,6 +575,7 @@ public sealed class PageOverlayCanvas : Image
     private AnnotationModel CreateBaseModel(AnnotationSubtype subtype, PdfRect bounds)
     {
         var preset = _mainVm!.ActivePreset;
+        var activeLayer = _mainVm.SelectedTab?.ActiveMarkupLayer;
         return new AnnotationModel
         {
             PageIndex = _pageVm!.PageIndex,
@@ -494,7 +583,10 @@ public sealed class PageOverlayCanvas : Image
             BoundsPdf = bounds,
             Style = _mainVm.ActiveStyle.Clone(),
             Subject = preset?.Subject ?? subtype.ToString(),
-            Contents = preset?.DefaultContents ?? string.Empty
+            Contents = preset?.DefaultContents ?? string.Empty,
+            LayerId = activeLayer?.Id,
+            LayerName = activeLayer?.Name ?? string.Empty,
+            IsVisible = activeLayer?.IsVisible ?? true
         };
     }
 

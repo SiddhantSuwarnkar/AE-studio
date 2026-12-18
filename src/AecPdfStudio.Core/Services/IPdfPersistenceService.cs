@@ -4,7 +4,10 @@ namespace AecPdfStudio.Core.Services;
 
 public sealed record PdfLoadedReviewData(
     List<AnnotationModel> Annotations,
-    List<PdfLayerModel> Layers);
+    List<PdfLayerModel> Layers,
+    IReadOnlyList<string>? PageLabels = null,
+    List<Pdf3DNodeModel>? ThreeDNodes = null,
+    List<PdfJavaScriptEntry>? JavaScriptEntries = null);
 
 /// <summary>
 /// Reads and writes genuine ISO 32000 PDF annotations (/Annots + /AP) and Optional Content Groups (/OCProperties),
@@ -24,4 +27,13 @@ public interface IPdfPersistenceService
     Task ExportMarkupsCsvAsync(string targetCsvPath, IReadOnlyList<AnnotationModel> annotations, CancellationToken ct = default);
 
     Task ExportMarkupSummaryPdfAsync(string targetPdfPath, string documentName, IReadOnlyList<AnnotationModel> annotations, CancellationToken ct = default);
+
+    Task<byte[]> BuildLayerFilteredPdfBytesAsync(
+        string sourcePath,
+        string? password,
+        IReadOnlyList<AnnotationModel> annotations,
+        IReadOnlyList<PdfLayerModel> layers,
+        bool forPrint,
+        bool forExport,
+        CancellationToken ct = default);
 }

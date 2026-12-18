@@ -239,6 +239,8 @@ public sealed class AnnotationAndCoordinateTests
     {
         public Task<IPdfDocumentSession> OpenDocumentAsync(string filePath, string? password = null, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
+        public Task<IPdfDocumentSession> OpenMemoryDocumentAsync(byte[] pdfBytes, string? password = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
         public Task FlattenDocumentAsync(string sourcePath, string targetPath, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public void Dispose() { }
     }
@@ -250,6 +252,8 @@ public sealed class AnnotationAndCoordinateTests
         public Task SaveReviewDataAsync(string sourcePath, string targetPath, IReadOnlyList<AnnotationModel> annotations, IReadOnlyList<PdfLayerModel> layers, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task ExportMarkupsCsvAsync(string csvPath, IReadOnlyList<AnnotationModel> annotations, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task ExportMarkupSummaryPdfAsync(string pdfPath, string documentName, IReadOnlyList<AnnotationModel> annotations, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<byte[]> BuildLayerFilteredPdfBytesAsync(string sourcePath, string? password, IReadOnlyList<AnnotationModel> annotations, IReadOnlyList<PdfLayerModel> layers, bool forPrint, bool forExport, CancellationToken ct = default)
+            => Task.FromResult(Array.Empty<byte>());
     }
 
     private sealed class FakeToolChest : IToolChestService

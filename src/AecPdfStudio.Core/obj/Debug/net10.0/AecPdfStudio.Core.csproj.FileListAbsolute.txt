@@ -1,6 +1,7 @@
 C:\New Architect\Application\src\AecPdfStudio.Core\bin\Debug\net10.0\AecPdfStudio.Core.deps.json
 C:\New Architect\Application\src\AecPdfStudio.Core\bin\Debug\net10.0\AecPdfStudio.Core.dll
 C:\New Architect\Application\src\AecPdfStudio.Core\bin\Debug\net10.0\AecPdfStudio.Core.pdb
+C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\AecPdfStudio.Core.csproj.AssemblyReference.cache
 C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\AecPdfStudio.Core.GeneratedMSBuildEditorConfig.editorconfig
 C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\AecPdfStudio.Core.AssemblyInfoInputs.cache
 C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\AecPdfStudio.Core.AssemblyInfo.cs
@@ -9,4 +10,3 @@ C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\AecPdfStudi
 C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\refint\AecPdfStudio.Core.dll
 C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\AecPdfStudio.Core.pdb
 C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\ref\AecPdfStudio.Core.dll
-C:\New Architect\Application\src\AecPdfStudio.Core\obj\Debug\net10.0\AecPdfStudio.Core.csproj.AssemblyReference.cache

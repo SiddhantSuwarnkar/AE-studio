@@ -78,15 +78,25 @@
             </controls:SearchPanelControl.Style>
         </controls:SearchPanelControl>
 
-        <!-- Placeholder View for Bookmarks and Measurements (Stage 3/4) -->
-        <Border Grid.Row="1" Padding="12">
-            <Border.Style>
-                <Style TargetType="Border">
+        <controls:BookmarksPanelControl Grid.Row="1">
+            <controls:BookmarksPanelControl.Style>
+                <Style TargetType="controls:BookmarksPanelControl">
                     <Setter Property="Visibility" Value="Collapsed" />
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding ActiveLeftPanel.Kind}" Value="{x:Static models:WorkspacePanelKind.Bookmarks}">
                             <Setter Property="Visibility" Value="Visible" />
                         </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </controls:BookmarksPanelControl.Style>
+        </controls:BookmarksPanelControl>
+
+        <!-- Placeholder View for Measurements -->
+        <Border Grid.Row="1" Padding="12">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
                         <DataTrigger Binding="{Binding ActiveLeftPanel.Kind}" Value="{x:Static models:WorkspacePanelKind.Measurements}">
                             <Setter Property="Visibility" Value="Visible" />
                         </DataTrigger>
@@ -111,6 +121,41 @@
                                    Foreground="{StaticResource TextSecondaryBrush}" />
                     </StackPanel>
                 </Border>
+                <StackPanel Margin="0,8,0,0">
+                    <TextBlock Text="Measurements" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <UniformGrid Columns="2" Margin="0,0,0,8">
+                        <Button Content="Distance" Command="{Binding DataContext.SelectAnnotationToolCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{x:Static models:AnnotationSubtype.Distance}" Margin="0,0,4,4" />
+                        <Button Content="Perimeter" Command="{Binding DataContext.SelectAnnotationToolCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{x:Static models:AnnotationSubtype.Perimeter}" Margin="0,0,0,4" />
+                        <Button Content="Area" Command="{Binding DataContext.SelectAnnotationToolCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{x:Static models:AnnotationSubtype.Area}" Margin="0,0,4,0" />
+                        <Button Content="Count" Command="{Binding DataContext.SelectAnnotationToolCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{x:Static models:AnnotationSubtype.Count}" />
+                    </UniformGrid>
+                    <TextBlock Text="Calibration PDF distance (points)" FontSize="10" />
+                    <TextBox Text="{Binding DataContext.CalibrationPdfDistance, RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,2,0,6" />
+                    <TextBlock Text="Known real-world distance" FontSize="10" />
+                    <TextBox Text="{Binding DataContext.CalibrationWorldDistance, RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,2,0,6" />
+                    <ComboBox ItemsSource="{Binding DataContext.MeasurementUnits, RelativeSource={RelativeSource AncestorType=Window}}"
+                              SelectedItem="{Binding DataContext.CalibrationUnit, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <TextBox Text="{Binding DataContext.MeasurementPreset, RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,6,0,0" />
+                    <CheckBox Content="Separate Y Scale" IsChecked="{Binding DataContext.MeasurementSeparateYScale, RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,6,0,0" />
+                    <TextBlock Text="Scale X" FontSize="10" Margin="0,4,0,0" />
+                    <TextBox Text="{Binding DataContext.MeasurementScaleX, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <TextBlock Text="Scale Y" FontSize="10" Margin="0,4,0,0" />
+                    <TextBox Text="{Binding DataContext.MeasurementScaleY, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <TextBlock Text="Subject" FontSize="10" Margin="0,6,0,0" />
+                    <TextBox Text="{Binding DataContext.MeasurementSubject, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <TextBlock Text="Label" FontSize="10" Margin="0,4,0,0" />
+                    <TextBox Text="{Binding DataContext.MeasurementLabel, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <Button Content="Select Two PDF Points"
+                            Command="{Binding DataContext.StartPageCalibrationCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            Margin="0,8,0,0" />
+                    <Button Content="Apply Page Calibration"
+                            Command="{Binding DataContext.ApplyPageMeasurementCalibrationCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            Margin="0,8,0,0" />
+                </StackPanel>
             </StackPanel>
         </Border>
     </Grid>

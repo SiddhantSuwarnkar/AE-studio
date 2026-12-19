@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using AecPdfStudio.Core.Annotations;
 using AecPdfStudio.Core.Models;
 using AecPdfStudio.Core.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -35,7 +36,7 @@ public sealed partial class MarkupsListViewModel : ObservableObject
     }
 
     public ObservableCollection<AnnotationItemViewModel> FilteredItems { get; } = [];
-    public ObservableCollection<string> CustomColumnNames { get; } = ["Discipline", "CostCode"];
+    public ObservableCollection<string> CustomColumnNames { get; } = [];
     public ObservableCollection<string> AuthorOptions { get; } = ["All"];
     public ObservableCollection<string> SubjectOptions { get; } = ["All"];
     public ObservableCollection<string> LayerOptions { get; } = ["All"];
@@ -44,6 +45,8 @@ public sealed partial class MarkupsListViewModel : ObservableObject
 
     public IReadOnlyList<string> GroupByOptions { get; } = ["None", "Subject", "Author", "Date", "Status", "Color", "Layer", "Space"];
     public IReadOnlyList<string> StatusOptions { get; } = ["All", "None", "Accepted", "Rejected", "Cancelled", "Completed"];
+    public ObservableCollection<string> TypeOptions { get; } = ["All"];
+    public ObservableCollection<string> PageOptions { get; } = ["All"];
 
     [ObservableProperty]
     private string _searchText = string.Empty;
@@ -59,6 +62,12 @@ public sealed partial class MarkupsListViewModel : ObservableObject
 
     [ObservableProperty]
     private string _selectedLayerFilter = "All";
+
+    [ObservableProperty]
+    private string _selectedTypeFilter = "All";
+
+    [ObservableProperty]
+    private string _selectedPageFilter = "All";
 
     [ObservableProperty]
     private string _selectedGroupBy = "Subject";
@@ -102,7 +111,16 @@ public sealed partial class MarkupsListViewModel : ObservableObject
             _activeTab.Annotations.CollectionChanged += OnSourceCollectionChanged;
             foreach (var n in _activeTab.ThreeDNodes) ThreeDNodes.Add(n);
             foreach (var js in _activeTab.JavaScriptEntries) JavaScriptEntries.Add(js);
+        }
 
+        CustomColumnNames.Clear();
+        if (_activeTab is not null)
+        {
+            foreach (var key in _activeTab.CustomColumnNames)
+            {
+                if (!CustomColumnNames.Contains(key, StringComparer.OrdinalIgnoreCase))
+                    CustomColumnNames.Add(key);
+            }
             foreach (var key in _activeTab.Annotations.SelectMany(a => a.Model.CustomColumns.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (!CustomColumnNames.Contains(key, StringComparer.OrdinalIgnoreCase))
@@ -128,6 +146,8 @@ public sealed partial class MarkupsListViewModel : ObservableObject
     partial void OnSelectedStatusFilterChanged(string value) => RefreshFilter();
     partial void OnSelectedAuthorFilterChanged(string value) => RefreshFilter();
     partial void OnSelectedSubjectFilterChanged(string value) => RefreshFilter();
+    partial void OnSelectedTypeFilterChanged(string value) => RefreshFilter();
+    partial void OnSelectedPageFilterChanged(string value) => RefreshFilter();
     partial void OnSelectedLayerFilterChanged(string value) => RefreshFilter();
     partial void OnSelectedGroupByChanged(string value)
     {
@@ -159,11 +179,18 @@ public sealed partial class MarkupsListViewModel : ObservableObject
         }
     }
 
+    public void ActivateMarkup(AnnotationItemViewModel item)
+    {
+        MarkupActivated?.Invoke(item);
+    }
+
     private void RefreshFilterOptions()
     {
         SelectedAuthorFilter = UpdateOptionList(AuthorOptions, _activeTab?.Annotations.Select(a => a.Author) ?? [], SelectedAuthorFilter);
         SelectedSubjectFilter = UpdateOptionList(SubjectOptions, _activeTab?.Annotations.Select(a => a.Subject) ?? [], SelectedSubjectFilter);
         SelectedLayerFilter = UpdateOptionList(LayerOptions, _activeTab?.Annotations.Select(a => a.LayerName) ?? [], SelectedLayerFilter);
+        SelectedTypeFilter = UpdateOptionList(TypeOptions, _activeTab?.Annotations.Select(a => a.TypeDisplayName) ?? [], SelectedTypeFilter);
+        SelectedPageFilter = UpdateOptionList(PageOptions, _activeTab?.Annotations.Select(a => a.PageLabel) ?? [], SelectedPageFilter);
     }
 
     private static string UpdateOptionList(ObservableCollection<string> target, IEnumerable<string> values, string currentSelection)
@@ -210,6 +237,12 @@ public sealed partial class MarkupsListViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(SelectedLayerFilter) && !string.Equals(SelectedLayerFilter, "All", StringComparison.OrdinalIgnoreCase))
             query = query.Where(a => string.Equals(a.LayerName, SelectedLayerFilter, StringComparison.OrdinalIgnoreCase));
 
+        if (!string.IsNullOrWhiteSpace(SelectedTypeFilter) && !string.Equals(SelectedTypeFilter, "All", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(a => string.Equals(a.TypeDisplayName, SelectedTypeFilter, StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrWhiteSpace(SelectedPageFilter) && !string.Equals(SelectedPageFilter, "All", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(a => string.Equals(a.PageLabel, SelectedPageFilter, StringComparison.OrdinalIgnoreCase));
+
         query = SelectedGroupBy switch
         {
             "Subject" => query.OrderBy(a => a.Subject).ThenBy(a => a.PageIndex).ThenBy(a => a.Id),
@@ -229,6 +262,15 @@ public sealed partial class MarkupsListViewModel : ObservableObject
 
         if (prevSelected is not null && FilteredItems.Contains(prevSelected))
             SyncSelectionFromCanvas(prevSelected);
+    }
+
+    public void CommitTextEdit(AnnotationItemViewModel item, AnnotationTextField field, string oldValue, string newValue)
+    {
+        if (_activeTab is null || string.Equals(oldValue, newValue, StringComparison.Ordinal)) return;
+        _activeTab.UndoRedo.Execute(new UpdateAnnotationTextCommand(item.Model, field, oldValue, newValue));
+        item.NotifyAllChanged();
+        _activeTab.IsModified = true;
+        RefreshFilter();
     }
 
     public static string? GetGroupPropertyName(string groupBy) => groupBy switch
@@ -257,6 +299,8 @@ public sealed partial class MarkupsListViewModel : ObservableObject
         SelectedAuthorFilter = "All";
         SelectedSubjectFilter = "All";
         SelectedLayerFilter = "All";
+        SelectedTypeFilter = "All";
+        SelectedPageFilter = "All";
     }
 
     [RelayCommand]

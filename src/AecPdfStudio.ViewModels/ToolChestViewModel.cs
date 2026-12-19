@@ -102,6 +102,27 @@ public sealed partial class ToolChestViewModel : ObservableObject
         ApplySearch();
     }
 
+    [RelayCommand]
+    private async Task RenamePresetAsync(ToolChestPresetModel? preset)
+    {
+        if (preset is null) return;
+        var name = _dialogs.PromptForText("Rename Tool", "Enter new tool name:", preset.Name);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        await _toolChestService.RenamePresetAsync(preset, name.Trim());
+        ApplySearch();
+    }
+
+    [RelayCommand]
+    private async Task ResetPresetAsync(ToolChestPresetModel? preset)
+    {
+        if (preset is null) return;
+        preset.Subject = string.Empty;
+        preset.DefaultContents = string.Empty;
+        preset.Style = new AnnotationStyle();
+        await _toolChestService.UpdatePresetAsync(preset);
+        ApplySearch();
+    }
+
     public async Task AddMarkupAsPresetAsync(AnnotationModel markup, string? targetToolSetId = null)
     {
         var targetSet = ToolSets.FirstOrDefault(s => s.Id == targetToolSetId)
@@ -126,10 +147,33 @@ public sealed partial class ToolChestViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ActivatePreset(ToolChestPresetModel? preset)
+    private async Task ActivatePreset(ToolChestPresetModel? preset)
     {
         if (preset is null) return;
         SelectedPreset = preset;
+        var recents = ToolSets.FirstOrDefault(s => s.Name == "Recents");
+        if (recents is not null)
+        {
+            var existing = recents.Presets.FirstOrDefault(p =>
+                p.Name == preset.Name && p.Subtype == preset.Subtype);
+            if (existing is not null)
+            {
+                recents.Presets.Remove(existing);
+                await _toolChestService.DeletePresetAsync(existing.Id);
+            }
+            var recent = new ToolChestPresetModel
+            {
+                ToolSetId = recents.Id,
+                Name = preset.Name,
+                Subtype = preset.Subtype,
+                Subject = preset.Subject,
+                Style = preset.Style.Clone(),
+                DefaultContents = preset.DefaultContents,
+                SortOrder = 0
+            };
+            await _toolChestService.AddPresetAsync(recent);
+            recents.Presets.Insert(0, recent);
+        }
         PresetActivated?.Invoke(preset);
     }
 }

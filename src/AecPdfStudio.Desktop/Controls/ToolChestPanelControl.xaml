@@ -84,9 +84,33 @@
                                                 ToolTip="Click to place, or drag onto PDF">
                                             <StackPanel>
                                                 <Border Height="4" Background="{Binding Style.StrokeColorHex}" Margin="0,0,0,4" />
+                                                <Border Height="28" Margin="0,0,0,3"
+                                                        Background="{StaticResource TableSurfaceBrush}"
+                                                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                                                        BorderThickness="1">
+                                                    <TextBlock Text="{Binding Subtype}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center"
+                                                               FontFamily="Segoe UI Symbol"
+                                                               FontSize="15"
+                                                               Foreground="{Binding Style.StrokeColorHex}" />
+                                                </Border>
                                                 <TextBlock Text="{Binding Name}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextPrimaryBrush}" />
                                                 <TextBlock Text="{Binding Subtype}" FontSize="9.5" Foreground="{StaticResource TextSecondaryBrush}" />
                                             </StackPanel>
+                                                    <Border.ContextMenu>
+                                                        <ContextMenu>
+                                                            <MenuItem Header="Rename Tool"
+                                                                      Command="{Binding DataContext.ToolChest.RenamePresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                      CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Reset Tool"
+                                                                      Command="{Binding DataContext.ToolChest.ResetPresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                      CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Delete Tool"
+                                                                      Command="{Binding DataContext.ToolChest.DeletePresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                      CommandParameter="{Binding}" />
+                                                        </ContextMenu>
+                                                    </Border.ContextMenu>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>

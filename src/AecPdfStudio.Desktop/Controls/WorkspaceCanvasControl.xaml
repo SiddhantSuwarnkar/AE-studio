@@ -5,7 +5,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
-            <RowDefinition Height="32" />
+            <RowDefinition Height="Auto" MinHeight="32" />
         </Grid.RowDefinitions>
 
         <!-- Empty State when no document tab is open -->
@@ -127,16 +127,10 @@
                 Background="{StaticResource PanelHeaderBrush}"
                 BorderBrush="{StaticResource BorderSubtleBrush}"
                 BorderThickness="0,1,0,0"
-                Padding="8,0">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
+                Padding="6,2">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Stretch">
                 <!-- Left: Fit Controls & Cursor Mode -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
                     <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding FitPageCommand}" ToolTip="Fit Page">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE9A6;" VerticalAlignment="Center" Margin="0,0,4,0" />
@@ -158,7 +152,7 @@
                 </StackPanel>
 
                 <!-- Center: Page Navigation -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
                     <Button Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding FirstPageCommand}" ToolTip="First Page">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE892;" />
                     </Button>
@@ -193,19 +187,19 @@
                 </StackPanel>
 
                 <!-- Right: Page Dimensions & Zoom -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="{Binding StatusDimensionsText}"
                                VerticalAlignment="Center"
                                Foreground="{StaticResource TextSecondaryBrush}"
                                FontSize="11.5"
-                               Margin="0,0,12,0" />
+                               Margin="0,0,10,0" />
                     <TextBlock Text="{Binding StatusZoomText}"
                                VerticalAlignment="Center"
                                Foreground="{StaticResource TextPrimaryBrush}"
                                FontWeight="SemiBold"
                                FontSize="11.5" />
                 </StackPanel>
-            </Grid>
+            </WrapPanel>
         </Border>
     </Grid>
 </UserControl>

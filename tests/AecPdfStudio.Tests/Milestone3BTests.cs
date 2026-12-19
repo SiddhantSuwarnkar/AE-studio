@@ -1,4 +1,5 @@
 using System.Text;
+using AecPdfStudio.Core.Annotations;
 using AecPdfStudio.Core.Models;
 using AecPdfStudio.Core.Pdfium;
 using AecPdfStudio.Core.PdfSharp;
@@ -71,6 +72,57 @@ public sealed class Milestone3BTests : IDisposable
         vm.MarkupsList.FilteredItems.Count.ShouldBe(1);
         vm.MarkupsList.ClearFiltersCommand.Execute(null);
         vm.MarkupsList.FilteredItems.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Phase3MarkupsList_TypeAndPageFilters_TextEditUndoRedoAndActivation()
+    {
+        using var vm = CreateMainViewModel();
+        await vm.OpenFilePathAsync(@"C:\Docs\Phase3.pdf");
+        var tab = vm.SelectedTab!;
+
+        tab.AddAnnotation(new AnnotationModel
+        {
+            PageIndex = 0,
+            Subtype = AnnotationSubtype.Rectangle,
+            Subject = "Walls",
+            Author = "Alice",
+            Contents = "Wall note",
+            Status = "None",
+            BoundsPdf = new PdfRect(10, 10, 40, 40)
+        });
+        tab.AddAnnotation(new AnnotationModel
+        {
+            PageIndex = 0,
+            Subtype = AnnotationSubtype.Note,
+            Subject = "Notes",
+            Author = "Bob",
+            Contents = "Second note",
+            Status = "Accepted",
+            BoundsPdf = new PdfRect(60, 10, 40, 40)
+        });
+
+        vm.MarkupsList.TypeOptions.ShouldContain("Rectangle");
+        vm.MarkupsList.TypeOptions.ShouldContain("Note");
+        vm.MarkupsList.SelectedTypeFilter = "Rectangle";
+        vm.MarkupsList.FilteredItems.Count.ShouldBe(1);
+        vm.MarkupsList.SelectedTypeFilter = "All";
+        vm.MarkupsList.SelectedPageFilter = "1";
+        vm.MarkupsList.FilteredItems.Count.ShouldBe(2);
+
+        var row = vm.MarkupsList.FilteredItems.Single(a => a.Subject == "Walls");
+        vm.MarkupsList.CommitTextEdit(row, AnnotationTextField.Subject, row.Subject, "Updated Subject");
+        row.Subject.ShouldBe("Updated Subject");
+
+        tab.Undo();
+        tab.Annotations.Single(a => a.Id == row.Id).Subject.ShouldBe("Walls");
+        tab.Redo();
+        tab.Annotations.Single(a => a.Id == row.Id).Subject.ShouldBe("Updated Subject");
+
+        AnnotationItemViewModel? activated = null;
+        vm.MarkupsList.MarkupActivated += item => activated = item;
+        vm.MarkupsList.ActivateMarkup(row);
+        activated.ShouldBe(row);
     }
 
     [Fact]

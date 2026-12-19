@@ -62,6 +62,9 @@ public sealed class DocumentService : IDocumentService
             Layers = reviewData.Layers,
             ThreeDNodes = reviewData.ThreeDNodes ?? [],
             JavaScriptEntries = reviewData.JavaScriptEntries ?? [],
+            CustomColumnNames = reviewData.CustomColumnNames ?? [],
+            Relationships = reviewData.Relationships ?? [],
+            PageMeasurementCalibrations = (reviewData.PageMeasurementCalibrations ?? []).ToList(),
             Title = session.Title,
             Author = session.Author,
             Subject = session.Subject,
@@ -76,8 +79,17 @@ public sealed class DocumentService : IDocumentService
         IReadOnlyList<AnnotationModel> annotations,
         IReadOnlyList<PdfLayerModel> layers,
         CancellationToken cancellationToken = default)
+        => await SaveDocumentAsync(sourcePath, targetPath, annotations, layers, [], cancellationToken);
+
+    public async Task SaveDocumentAsync(
+        string sourcePath,
+        string targetPath,
+        IReadOnlyList<AnnotationModel> annotations,
+        IReadOnlyList<PdfLayerModel> layers,
+        IReadOnlyList<PageMeasurementCalibration> pageCalibrations,
+        CancellationToken cancellationToken = default)
     {
-        await _persistence.SaveReviewDataAsync(sourcePath, targetPath, annotations, layers, cancellationToken);
+        await _persistence.SaveReviewDataAsync(sourcePath, targetPath, annotations, layers, pageCalibrations, cancellationToken);
         _log.Info($"Saved PDF '{targetPath}' with {annotations.Count} annotations and {layers.Count} layers.");
     }
 }

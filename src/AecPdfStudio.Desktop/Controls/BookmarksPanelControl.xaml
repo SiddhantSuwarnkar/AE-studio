@@ -1,0 +1,26 @@
+<UserControl x:Class="AecPdfStudio.Desktop.Controls.BookmarksPanelControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource PanelSurfaceBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <ToolBar Grid.Row="0" Background="{StaticResource ToolbarSurfaceBrush}">
+            <Button Content="Create" Click="CreateBookmark_Click" />
+            <Button Content="Rename" Click="RenameBookmark_Click" />
+            <Button Content="Delete" Click="DeleteBookmark_Click" />
+        </ToolBar>
+        <TreeView x:Name="BookmarksTree" Grid.Row="1"
+                  Background="{StaticResource PanelSurfaceBrush}"
+                  Foreground="{StaticResource TextPrimaryBrush}"
+                  SelectedItemChanged="BookmarksTree_SelectedItemChanged">
+            <TreeView.ItemTemplate>
+                <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                    <TextBlock Text="{Binding Title}" />
+                </HierarchicalDataTemplate>
+            </TreeView.ItemTemplate>
+        </TreeView>
+    </Grid>
+</UserControl>

@@ -34,7 +34,10 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
             var pageLabels = ReadPageLabels(doc);
             var threeDNodes = Read3DNodes(doc);
             var jsEntries = ReadJavaScriptEntries(doc);
-            return new PdfLoadedReviewData(annotations, layers, pageLabels, threeDNodes, jsEntries);
+            var customColumnNames = ReadCustomColumnNames(doc);
+            var relationships = ReadAnnotationRelationships(doc, annotations);
+            var pageCalibrations = ReadPageMeasurementCalibrations(doc);
+            return new PdfLoadedReviewData(annotations, layers, pageLabels, threeDNodes, jsEntries, customColumnNames, relationships, pageCalibrations);
         }, ct);
     }
 
@@ -43,6 +46,15 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         string targetPath,
         IReadOnlyList<AnnotationModel> annotations,
         IReadOnlyList<PdfLayerModel> layers,
+        CancellationToken ct = default)
+        => SaveReviewDataAsync(sourcePath, targetPath, annotations, layers, [], ct);
+
+    public Task SaveReviewDataAsync(
+        string sourcePath,
+        string targetPath,
+        IReadOnlyList<AnnotationModel> annotations,
+        IReadOnlyList<PdfLayerModel> layers,
+        IReadOnlyList<PageMeasurementCalibration> pageCalibrations,
         CancellationToken ct = default)
     {
         return Task.Run(() =>
@@ -58,6 +70,7 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
                 {
                     var layerDicts = WriteLayers(doc, layers);
                     WriteAnnotations(doc, annotations, layerDicts);
+                    WritePageMeasurementCalibrations(doc, pageCalibrations);
                     doc.Save(tempPath);
                 }
 
@@ -301,7 +314,8 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
 
         if (layers.Count == 0)
         {
-            catalog.Elements.Remove("/OCProperties");
+            // Preserve existing /OCProperties so /OC references in page content streams
+            // and annotations are not orphaned when a caller saves without passing layers.
             return map;
         }
 
@@ -413,6 +427,226 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
                 PruneOrderArray(sub, activeRefs);
             }
         }
+    }
+
+    private static IReadOnlyList<PageMeasurementCalibration> ReadPageMeasurementCalibrations(PdfDocument doc)
+    {
+        var result = new List<PageMeasurementCalibration>();
+        var item = doc.Internals.Catalog.Elements["/AECPageMeasurementCalibrations"];
+        var array = item switch
+        {
+            PdfReference reference => reference.Value as PdfArray,
+            PdfArray a => a,
+            _ => null
+        };
+        if (array is null) return result;
+        foreach (var entry in array.Elements)
+        {
+            var dict = entry switch
+            {
+                PdfReference reference => reference.Value as PdfDictionary,
+                PdfDictionary d => d,
+                _ => null
+            };
+            if (dict is null) continue;
+            Enum.TryParse<MeasurementUnit>(dict.Elements.GetString("/Unit"), true, out var unit);
+            result.Add(new PageMeasurementCalibration
+            {
+                PageIndex = dict.Elements.GetInteger("/PageIndex"),
+                ReferencePdfDistance = dict.Elements.GetReal("/ReferencePdfDistance"),
+                KnownWorldDistance = dict.Elements.GetReal("/KnownWorldDistance"),
+                Unit = unit,
+                Precision = dict.Elements.GetInteger("/Precision")
+            });
+        }
+        return result;
+    }
+
+    private static void WritePageMeasurementCalibrations(PdfDocument doc, IReadOnlyList<PageMeasurementCalibration> calibrations)
+    {
+        var array = new PdfArray(doc);
+        foreach (var calibration in calibrations)
+        {
+            var dict = new PdfDictionary(doc);
+            dict.Elements.SetInteger("/PageIndex", calibration.PageIndex);
+            dict.Elements.SetReal("/ReferencePdfDistance", calibration.ReferencePdfDistance);
+            dict.Elements.SetReal("/KnownWorldDistance", calibration.KnownWorldDistance);
+            dict.Elements.SetString("/Unit", calibration.Unit.ToString());
+            dict.Elements.SetInteger("/Precision", calibration.Precision);
+            doc.Internals.AddObject(dict);
+            array.Elements.Add(dict.Reference!);
+        }
+        doc.Internals.Catalog.Elements["/AECPageMeasurementCalibrations"] = array;
+    }
+
+    private static IReadOnlyList<string> ReadCustomColumnNames(PdfDocument doc)
+    {
+        var names = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var columnSchema = doc.Internals.Catalog.Elements["/BSIAnnotColumns"];
+        var schemaArray = columnSchema switch
+        {
+            PdfReference reference => reference.Value as PdfArray,
+            PdfArray array => array,
+            _ => null
+        };
+        if (schemaArray is not null)
+        {
+            foreach (var item in schemaArray.Elements)
+            {
+                var value = item switch
+                {
+                    PdfReference reference => reference.Value,
+                    _ => item
+                };
+                if (value is PdfDictionary dict)
+                {
+                    foreach (var key in new[] { "/Name", "/Title", "/Label", "/ColumnName" })
+                    {
+                        var name = dict.Elements.GetString(key);
+                        if (!string.IsNullOrWhiteSpace(name) && seen.Add(name))
+                            names.Add(name);
+                    }
+                    if (names.Count == 0)
+                    {
+                        foreach (var key in dict.Elements.Keys)
+                        {
+                            var name = key.TrimStart('/');
+                            if (!string.IsNullOrWhiteSpace(name) && seen.Add(name))
+                                names.Add(name);
+                        }
+                    }
+                }
+                else if (value is PdfString text && !string.IsNullOrWhiteSpace(text.Value) && seen.Add(text.Value))
+                {
+                    names.Add(text.Value);
+                }
+            }
+        }
+
+        void AddDictionary(PdfDictionary? dict)
+        {
+            if (dict is null) return;
+            foreach (var key in dict.Elements.Keys)
+            {
+                var name = key.TrimStart('/');
+                if (!string.IsNullOrWhiteSpace(name) && seen.Add(name))
+                    names.Add(name);
+            }
+        }
+
+        for (var pageIndex = 0; pageIndex < doc.PageCount; pageIndex++)
+        {
+            var annots = doc.Pages[pageIndex].Elements.GetArray("/Annots");
+            if (annots is null) continue;
+
+            foreach (var item in annots.Elements)
+            {
+                var dict = item is PdfReference reference
+                    ? reference.Value as PdfDictionary
+                    : item as PdfDictionary;
+                if (dict is null) continue;
+
+                AddDictionary(dict.Elements.GetDictionary("/BSIColumnData"));
+                var appExt = dict.Elements.GetDictionary("/AppExt");
+                if (appExt is not null)
+                    AddDictionary(appExt.Elements.GetDictionary("/CustomColumns"));
+            }
+        }
+
+        return names;
+    }
+
+    private static IReadOnlyList<AnnotationRelationshipModel> ReadAnnotationRelationships(
+        PdfDocument doc,
+        IReadOnlyList<AnnotationModel> annotations)
+    {
+        var relationships = new List<AnnotationRelationshipModel>();
+        var byRef = new Dictionary<PdfReference, (PdfDictionary Dict, PdfReference Ref)>();
+        var byNm = new Dictionary<string, (PdfDictionary Dict, PdfReference? Ref)>(StringComparer.Ordinal);
+
+        for (var pageIndex = 0; pageIndex < doc.PageCount; pageIndex++)
+        {
+            var annots = doc.Pages[pageIndex].Elements.GetArray("/Annots");
+            if (annots is null) continue;
+            foreach (var item in annots.Elements)
+            {
+                if (item is not PdfReference reference || reference.Value is not PdfDictionary dict) continue;
+                byRef[reference] = (dict, reference);
+                var nm = dict.Elements.GetString("/NM");
+                if (!string.IsNullOrWhiteSpace(nm))
+                    byNm[nm] = (dict, reference);
+            }
+        }
+
+        var idByNm = annotations
+            .Where(a => !string.IsNullOrWhiteSpace(a.Id))
+            .GroupBy(a => a.Id, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
+
+        foreach (var (reference, (dict, pdfRef)) in byRef)
+        {
+            if (!dict.Elements.ContainsKey("/IRT")) continue;
+            var rt = dict.Elements.GetName("/RT");
+            var sourceNm = dict.Elements.GetString("/NM");
+            var targetRef = dict.Elements["/IRT"] as PdfReference;
+            string? targetNm = targetRef is not null && targetRef.Value is PdfDictionary targetDict
+                ? targetDict.Elements.GetString("/NM")
+                : dict.Elements.GetString("/IRT");
+            if (string.IsNullOrWhiteSpace(sourceNm) || string.IsNullOrWhiteSpace(targetNm)) continue;
+
+            if (string.Equals(rt, "/R", StringComparison.OrdinalIgnoreCase))
+            {
+                if (idByNm.TryGetValue(targetNm, out var replyTargetId))
+                    relationships.Add(new AnnotationRelationshipModel("Reply", sourceNm, replyTargetId, pdfRef.ObjectNumber.ToString(), targetRef?.ObjectNumber.ToString()));
+                continue;
+            }
+
+            if (!string.Equals(rt, "/Group", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!idByNm.TryGetValue(sourceNm, out var sourceId) || !idByNm.TryGetValue(targetNm, out var targetId)) continue;
+
+            var sourceGroupNesting = dict.Elements.GetArray("/GroupNesting");
+            var targetAnnotationDict = targetRef?.Value as PdfDictionary;
+            var targetGroupNesting = targetAnnotationDict?.Elements.GetArray("/GroupNesting");
+            var sourceContainsTarget = PdfArrayContainsName(sourceGroupNesting, targetNm) || PdfArrayContainsName(sourceGroupNesting, targetRef?.ObjectNumber.ToString());
+            var targetContainsSource = PdfArrayContainsName(targetGroupNesting, sourceNm) || PdfArrayContainsName(targetGroupNesting, pdfRef.ObjectNumber.ToString());
+
+            var sourceSubject = dict.Elements.GetString("/Subj");
+            var targetSubject = targetAnnotationDict?.Elements.GetString("/Subj");
+            var targetNestingContainsParentContext =
+                PdfArrayContainsName(targetGroupNesting, sourceSubject) &&
+                PdfArrayContainsName(targetGroupNesting, targetNm);
+            var sourceNestingContainsSelf =
+                PdfArrayContainsName(sourceGroupNesting, sourceNm) &&
+                string.Equals(sourceSubject, targetSubject, StringComparison.OrdinalIgnoreCase);
+
+            if ((targetContainsSource || targetNestingContainsParentContext) && targetRef is not null)
+                relationships.Add(new AnnotationRelationshipModel("GroupParentChild", sourceId, targetId, pdfRef.ObjectNumber.ToString(), targetRef.ObjectNumber.ToString()));
+            else if ((sourceContainsTarget || sourceNestingContainsSelf) && targetRef is not null)
+                relationships.Add(new AnnotationRelationshipModel("GroupChildParent", sourceId, targetId, pdfRef.ObjectNumber.ToString(), targetRef.ObjectNumber.ToString()));
+            else
+                relationships.Add(new AnnotationRelationshipModel("IrtGroup", sourceId, targetId, pdfRef.ObjectNumber.ToString(), targetRef?.ObjectNumber.ToString()));
+        }
+
+        return relationships;
+    }
+
+    private static bool PdfArrayContainsName(PdfArray? array, string? value)
+    {
+        if (array is null || string.IsNullOrWhiteSpace(value)) return false;
+        foreach (var item in array.Elements)
+        {
+            var text = item switch
+            {
+                PdfReference reference => reference.Value?.ToString(),
+                PdfString s => s.Value,
+                _ => item?.ToString()
+            };
+            if (string.Equals(text?.TrimStart('/'), value.TrimStart('/'), StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     private static List<AnnotationModel> ReadAnnotations(PdfDocument doc, Dictionary<PdfReference, PdfLayerModel> refMap)
@@ -558,6 +792,8 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         var intent = dict.Elements.GetName("/IT");
         var appExt = dict.Elements.GetDictionary("/AppExt");
         var subtypeEx = appExt?.Elements.GetString("/SubtypeEx");
+        if (string.IsNullOrWhiteSpace(subtypeEx))
+            subtypeEx = dict.Elements.GetString("/ITEx");
 
         var subtype = MapFromPdfSubtype(pdfSubtype, intent, dict, subtypeEx);
         if (subtype is null) return null;
@@ -697,6 +933,12 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         {
             if (appExt.Elements.ContainsKey("/Status")) model.Status = appExt.Elements.GetString("/Status");
             if (appExt.Elements.ContainsKey("/Space")) model.Space = appExt.Elements.GetString("/Space");
+            if (Enum.TryParse<MeasurementUnit>(appExt.Elements.GetString("/MeasurementUnit"), true, out var measurementUnit))
+                model.MeasurementUnit = measurementUnit;
+            if (appExt.Elements.ContainsKey("/MeasurementPrecision"))
+                model.MeasurementPrecision = appExt.Elements.GetInteger("/MeasurementPrecision");
+            if (appExt.Elements.ContainsKey("/MeasurementValue"))
+                model.MeasurementValue = appExt.Elements.GetReal("/MeasurementValue");
             if (appExt.Elements.ContainsKey("/GroupId")) model.GroupId = appExt.Elements.GetString("/GroupId");
             if (appExt.Elements.ContainsKey("/Rotation")) model.RotationDegrees = appExt.Elements.GetReal("/Rotation");
             if (appExt.Elements.ContainsKey("/ImagePng"))
@@ -712,15 +954,30 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
             }
         }
 
-        // Read Bluebeam /BSIColumnData if present on imported PDFs
-        var bsiCols = dict.Elements.GetDictionary("/BSIColumnData");
-        if (bsiCols is not null)
+        // Bluebeam /BSIColumnData is positional in PDFs observed by this application.
+        // Preserve slots without inventing names or requiring a /BSIAnnotColumns schema.
+        var bsiColumns = dict.Elements["/BSIColumnData"] switch
         {
-            foreach (var key in bsiCols.Elements.Keys)
+            PdfReference reference => reference.Value as PdfArray,
+            PdfArray array => array,
+            _ => null
+        };
+        if (bsiColumns is not null)
+        {
+            foreach (var item in bsiColumns.Elements)
             {
-                var k = key.TrimStart('/');
-                if (!model.CustomColumns.ContainsKey(k) && bsiCols.Elements[key] is PdfString ps)
-                    model.CustomColumns[k] = ps.Value;
+                var value = item switch
+                {
+                    PdfReference reference => reference.Value,
+                    _ => item
+                };
+                model.PositionalCustomColumnValues.Add(value switch
+                {
+                    PdfString text => text.Value,
+                    PdfName name => name.Value.TrimStart('/'),
+                    PdfNumber number => number.ToString(),
+                    _ => null
+                });
             }
         }
 
@@ -764,11 +1021,19 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
                 {
                     PdfDictionary annotDict;
                     if (m.PdfObjectNumber.HasValue &&
-                        existingByObjNum.TryGetValue(m.PdfObjectNumber.Value, out var origDict) &&
-                        !m.IsAppearanceDirty)
+                        existingByObjNum.TryGetValue(m.PdfObjectNumber.Value, out var origDict))
                     {
                         annotDict = origDict;
-                        UpdateExistingAnnotationMetadata(doc, annotDict, m, layerDicts);
+                        if (!m.IsAppearanceDirty)
+                        {
+                            UpdateExistingAnnotationMetadata(doc, annotDict, m, layerDicts);
+                        }
+                        else
+                        {
+                            // Update the existing indirect dictionary in place so unknown vendor
+                            // keys and incoming /IRT or /Parent object references are preserved.
+                            PopulateAnnotationDict(doc, annotDict, m, layerDicts);
+                        }
                         newAnnots.Elements.Add(annotDict.Reference!);
                     }
                     else
@@ -828,6 +1093,16 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         Dictionary<string, PdfDictionary> layerDicts)
     {
         var dict = new PdfDictionary(doc);
+        PopulateAnnotationDict(doc, dict, m, layerDicts);
+        return dict;
+    }
+
+    private static void PopulateAnnotationDict(
+        PdfDocument doc,
+        PdfDictionary dict,
+        AnnotationModel m,
+        Dictionary<string, PdfDictionary> layerDicts)
+    {
         dict.Elements["/Type"] = new PdfName("/Annot");
         dict.Elements["/Subtype"] = new PdfName(MapToPdfSubtype(m.Subtype));
 
@@ -886,7 +1161,8 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
             dict.Elements["/LE"] = le;
         }
 
-        if (m.Subtype is AnnotationSubtype.Polygon or AnnotationSubtype.Polyline or AnnotationSubtype.Cloud or AnnotationSubtype.CloudPlus or AnnotationSubtype.Arc && m.VerticesPdf.Count > 0)
+        if ((m.Subtype is AnnotationSubtype.Polygon or AnnotationSubtype.Polyline or AnnotationSubtype.Cloud or AnnotationSubtype.CloudPlus or AnnotationSubtype.Arc
+            or AnnotationSubtype.Perimeter or AnnotationSubtype.Area or AnnotationSubtype.Distance or AnnotationSubtype.Count) && m.VerticesPdf.Count > 0)
         {
             var vArr = new PdfArray(doc);
             foreach (var pt in m.VerticesPdf)
@@ -953,6 +1229,9 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         appExt.Elements["/SubtypeEx"] = new PdfString(m.Subtype.ToString());
         appExt.Elements["/Status"] = new PdfString(m.Status);
         appExt.Elements["/Space"] = new PdfString(m.Space);
+        appExt.Elements["/MeasurementUnit"] = new PdfString(m.MeasurementUnit.ToString());
+        appExt.Elements["/MeasurementPrecision"] = new PdfInteger(m.MeasurementPrecision);
+        appExt.Elements["/MeasurementValue"] = new PdfReal(m.MeasurementValue);
         if (!string.IsNullOrEmpty(m.GroupId)) appExt.Elements["/GroupId"] = new PdfString(m.GroupId);
         appExt.Elements["/Rotation"] = new PdfReal(m.RotationDegrees);
         appExt.Elements["/FontFamily"] = new PdfString(m.Style.FontFamily);
@@ -980,8 +1259,6 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         var apDict = new PdfDictionary(doc);
         apDict.Elements["/N"] = apForm.Reference!;
         dict.Elements["/AP"] = apDict;
-
-        return dict;
     }
 
     private static PdfDictionary BuildAppearanceStream(PdfDocument doc, AnnotationModel m, PdfRect rect)
@@ -1222,6 +1499,12 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         if (!string.IsNullOrWhiteSpace(subtypeEx) && Enum.TryParse<AnnotationSubtype>(subtypeEx, out var parsed))
             return parsed;
 
+        var intentOrSubtypeEx = $"{intent} {subtypeEx}";
+        if (intentOrSubtypeEx.Contains("CloudPlus", StringComparison.OrdinalIgnoreCase))
+            return AnnotationSubtype.CloudPlus;
+        if (intentOrSubtypeEx.Contains("PolygonCloud", StringComparison.OrdinalIgnoreCase))
+            return AnnotationSubtype.Cloud;
+
         return pdfSubtype switch
         {
             "/Text" => AnnotationSubtype.Note,
@@ -1265,6 +1548,7 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         AnnotationSubtype.Ellipse => "/Circle",
         AnnotationSubtype.Polygon or AnnotationSubtype.Cloud or AnnotationSubtype.CloudPlus => "/Polygon",
         AnnotationSubtype.Stamp or AnnotationSubtype.Image => "/Stamp",
+        AnnotationSubtype.Distance or AnnotationSubtype.Perimeter or AnnotationSubtype.Area or AnnotationSubtype.Count => "/Line",
         _ => "/Square"
     };
 
@@ -1353,40 +1637,36 @@ public sealed class PdfSharpPersistenceService : IPdfPersistenceService
         var s = raw.Trim();
         if (s.StartsWith("D:", StringComparison.Ordinal)) s = s[2..];
 
-        // Extract up to 14 digits (YYYYMMDDHHmmSS)
+        var digitStart = 0;
+        while (digitStart < s.Length && !char.IsDigit(s[digitStart])) digitStart++;
         var digits = new StringBuilder();
-        var idx = 0;
-        while (idx < s.Length && char.IsDigit(s[idx]) && digits.Length < 14)
-        {
-            digits.Append(s[idx++]);
-        }
-
+        for (var i = digitStart; i < s.Length && digits.Length < 14 && char.IsDigit(s[i]); i++)
+            digits.Append(s[i]);
         if (digits.Length < 4) return null;
-        var padded = digits.ToString();
-        int year = int.Parse(padded[0..4], CultureInfo.InvariantCulture);
-        int month = padded.Length >= 6 ? Math.Clamp(int.Parse(padded[4..6], CultureInfo.InvariantCulture), 1, 12) : 1;
-        int day = padded.Length >= 8 ? Math.Clamp(int.Parse(padded[6..8], CultureInfo.InvariantCulture), 1, DateTime.DaysInMonth(year, month)) : 1;
-        int hour = padded.Length >= 10 ? Math.Clamp(int.Parse(padded[8..10], CultureInfo.InvariantCulture), 0, 23) : 0;
-        int min = padded.Length >= 12 ? Math.Clamp(int.Parse(padded[10..12], CultureInfo.InvariantCulture), 0, 59) : 0;
-        int sec = padded.Length >= 14 ? Math.Clamp(int.Parse(padded[12..14], CultureInfo.InvariantCulture), 0, 59) : 0;
+
+        var year = int.Parse(digits.ToString()[0..4], CultureInfo.InvariantCulture);
+        var month = digits.Length >= 6 ? Math.Clamp(int.Parse(digits.ToString()[4..6], CultureInfo.InvariantCulture), 1, 12) : 1;
+        var day = digits.Length >= 8 ? Math.Clamp(int.Parse(digits.ToString()[6..8], CultureInfo.InvariantCulture), 1, DateTime.DaysInMonth(year, month)) : 1;
+        var hour = digits.Length >= 10 ? Math.Clamp(int.Parse(digits.ToString()[8..10], CultureInfo.InvariantCulture), 0, 23) : 0;
+        var minute = digits.Length >= 12 ? Math.Clamp(int.Parse(digits.ToString()[10..12], CultureInfo.InvariantCulture), 0, 59) : 0;
+        var second = digits.Length >= 14 ? Math.Clamp(int.Parse(digits.ToString()[12..14], CultureInfo.InvariantCulture), 0, 59) : 0;
 
         var offset = TimeSpan.Zero;
-        if (idx < s.Length)
+        var tzMatch = System.Text.RegularExpressions.Regex.Match(s, @"([Zz]|([+\-])(\d{2})'?(\d{2})'?)\s*$");
+        if (tzMatch.Success)
         {
-            var tzPart = s[idx..].Replace("'", string.Empty).Trim();
-            if (tzPart.Length >= 1 && (tzPart[0] == '+' || tzPart[0] == '-'))
+            if (!tzMatch.Groups[1].Value.Equals("Z", StringComparison.OrdinalIgnoreCase))
             {
-                var sign = tzPart[0] == '-' ? -1 : 1;
-                var tzDigits = new string(tzPart[1..].Where(char.IsDigit).ToArray());
-                int tzH = tzDigits.Length >= 2 ? int.Parse(tzDigits[0..2], CultureInfo.InvariantCulture) : 0;
-                int tzM = tzDigits.Length >= 4 ? int.Parse(tzDigits[2..4], CultureInfo.InvariantCulture) : 0;
-                offset = TimeSpan.FromMinutes(sign * (tzH * 60 + tzM));
+                var sign = tzMatch.Groups[2].Value == "-" ? -1 : 1;
+                var tzHour = tzMatch.Groups[3].Success ? int.Parse(tzMatch.Groups[3].Value, CultureInfo.InvariantCulture) : 0;
+                var tzMinute = tzMatch.Groups[4].Success ? int.Parse(tzMatch.Groups[4].Value, CultureInfo.InvariantCulture) : 0;
+                offset = TimeSpan.FromMinutes(sign * (tzHour * 60 + tzMinute));
             }
         }
 
         try
         {
-            return new DateTimeOffset(year, month, day, hour, min, sec, offset);
+            return new DateTimeOffset(year, month, day, hour, minute, second, offset);
         }
         catch
         {

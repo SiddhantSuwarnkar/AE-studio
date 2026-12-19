@@ -24,6 +24,9 @@ public sealed class DocumentTabModel : IDisposable
     public List<PdfLayerModel> Layers { get; init; } = [];
     public List<Pdf3DNodeModel> ThreeDNodes { get; init; } = [];
     public List<PdfJavaScriptEntry> JavaScriptEntries { get; init; } = [];
+    public IReadOnlyList<string> CustomColumnNames { get; init; } = [];
+    public IReadOnlyList<AnnotationRelationshipModel> Relationships { get; init; } = [];
+    public List<PageMeasurementCalibration> PageMeasurementCalibrations { get; init; } = [];
     public string? Title { get; init; }
     public string? Author { get; init; }
     public string? Subject { get; init; }

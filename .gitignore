@@ -1,8 +1,19 @@
 # Build artifacts
-bin/
-obj/
-out/
-publish/
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+[Pp]ublish/
+**/[Bb]in/
+**/[Oo]bj/
+*.exe
+*.dll
+*.pdb
+*.baml
+*.cache
+*.g.cs
+*.g.i.cs
+*.resources
+GeneratedMSBuildEditorConfig.editorconfig
 
 # Visual Studio / Rider / VS Code
 .vs/
@@ -14,13 +25,25 @@ publish/
 
 # Logs & test results
 logs/
+**/logs/
 *.log
 TestResults/
+**/TestResults/
 *.trx
 *.coverage
+*.coveragexml
 
 # Temporary & OS files
 *.tmp
 *.bak
 Thumbs.db
 .DS_Store
+
+# .NET/WPF temporary outputs
+*.deps.json
+*.runtimeconfig.json
+*.AssemblyInfo.cs
+*.AssemblyInfoInputs.cache
+*.csproj.FileListAbsolute.txt
+*.csproj.AssemblyReference.cache
+*.csproj.CoreCompileInputs.cache

@@ -108,6 +108,50 @@ public static class SkiaAnnotationRenderer
 
         switch (m.Subtype)
         {
+            case AnnotationSubtype.Distance:
+            case AnnotationSubtype.Perimeter:
+            case AnnotationSubtype.Area:
+                if (m.VerticesPdf.Count >= 2)
+                {
+                    for (var i = 1; i < m.VerticesPdf.Count; i++)
+                    {
+                        var (x1, y1) = PdfCoordinateTransform.PdfToScreen(m.VerticesPdf[i - 1], pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+                        var (x2, y2) = PdfCoordinateTransform.PdfToScreen(m.VerticesPdf[i], pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+                        canvas.DrawLine((float)x1, (float)y1, (float)x2, (float)y2, strokePaint);
+                    }
+                    if (m.Subtype == AnnotationSubtype.Area && m.VerticesPdf.Count >= 3)
+                    {
+                        var (fx, fy) = PdfCoordinateTransform.PdfToScreen(m.VerticesPdf[^1], pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+                        var (lx, ly) = PdfCoordinateTransform.PdfToScreen(m.VerticesPdf[0], pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+                        canvas.DrawLine((float)fx, (float)fy, (float)lx, (float)ly, strokePaint);
+                    }
+                }
+                if (!string.IsNullOrWhiteSpace(m.Contents))
+                {
+                    var labelPoint = m.VerticesPdf.Count > 0 ? m.VerticesPdf[m.VerticesPdf.Count / 2] : new PdfPoint(rect.MidX, rect.MidY);
+                    var (lx, ly) = PdfCoordinateTransform.PdfToScreen(labelPoint, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+                    using var textPaint = new SKPaint
+                    {
+                        Color = strokePaint.Color,
+                        IsAntialias = true,
+                        TextSize = Math.Max(10f, (float)(12 * zoomPercent / 100))
+                    };
+                    canvas.DrawText(m.Contents, (float)lx, (float)ly - 4, textPaint);
+                }
+                break;
+            case AnnotationSubtype.Count:
+                foreach (var point in m.VerticesPdf)
+                {
+                    var (x, y) = PdfCoordinateTransform.PdfToScreen(point, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+                    canvas.DrawCircle((float)x, (float)y, 5 * (float)(zoomPercent / 100), strokePaint);
+                }
+                if (!string.IsNullOrWhiteSpace(m.Contents) && m.VerticesPdf.Count > 0)
+                {
+                    var (x, y) = PdfCoordinateTransform.PdfToScreen(m.VerticesPdf[0], pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+                    using var textPaint = new SKPaint { Color = strokePaint.Color, IsAntialias = true, TextSize = 12f };
+                    canvas.DrawText(m.Contents, (float)x + 7, (float)y - 7, textPaint);
+                }
+                break;
             case AnnotationSubtype.Rectangle:
                 if (fillColor.Alpha > 0) canvas.DrawRect(rect, fillPaint);
                 if (strokeColor.Alpha > 0) canvas.DrawRect(rect, strokePaint);

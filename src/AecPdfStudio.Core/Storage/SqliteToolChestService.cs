@@ -63,16 +63,154 @@ public sealed class SqliteToolChestService : IToolChestService
             {
                 await SeedDefaultToolSetsAsync(conn, ct);
             }
+            else
+            {
+                await EnsureMissingDefaultGroupsAsync(conn, ct);
+            }
         }
 
         _initialized = true;
     }
+
+    private static async Task EnsureMissingDefaultGroupsAsync(SqliteConnection conn, CancellationToken ct)
+    {
+        var required = new[]
+        {
+            ("My Tools","Personal"), ("Recents","Personal"), ("Architect Review","Review"),
+            ("Contractor Review","Review"), ("Engineer Review","Review"),
+            ("General Measurements","Takeoff"), ("Design Symbols","Symbols")
+        };
+        for (var i = 0; i < required.Length; i++)
+        {
+            var (name, category) = required[i];
+            await using var check = conn.CreateCommand();
+            check.CommandText = "SELECT COUNT(*) FROM ToolSets WHERE Name = $name";
+            check.Parameters.AddWithValue("$name", name);
+            if (Convert.ToInt32(await check.ExecuteScalarAsync(ct)) > 0)
+            {
+                await using var idCmd = conn.CreateCommand();
+                idCmd.CommandText = "SELECT Id FROM ToolSets WHERE Name = $name";
+                idCmd.Parameters.AddWithValue("$name", name);
+                var setId = Convert.ToString(await idCmd.ExecuteScalarAsync(ct)) ?? string.Empty;
+                await EnsureDefaultPresetsAsync(conn, setId, name, ct);
+                continue;
+            }
+
+            var set = new ToolSetModel { Name = name, Category = category, SortOrder = i };
+            await using var insert = conn.CreateCommand();
+            insert.CommandText = "INSERT INTO ToolSets (Id, Name, Category, SortOrder) VALUES ($id,$name,$cat,$ord)";
+            insert.Parameters.AddWithValue("$id", set.Id);
+            insert.Parameters.AddWithValue("$name", name);
+            insert.Parameters.AddWithValue("$cat", category);
+            insert.Parameters.AddWithValue("$ord", i);
+            await insert.ExecuteNonQueryAsync(ct);
+
+            var presets = DefaultPresetsFor(name);
+            for (var p = 0; p < presets.Length; p++)
+            {
+                var preset = presets[p];
+                await InsertPresetAsync(conn, new ToolChestPresetModel
+                {
+                    ToolSetId = set.Id,
+                    Name = preset.Name,
+                    Subtype = preset.Subtype,
+                    Subject = preset.Subject,
+                    Style = new AnnotationStyle
+                    {
+                        StrokeColorHex = preset.Stroke,
+                        FillColorHex = preset.Fill,
+                        Opacity = 1,
+                        LineWidth = 2
+                    },
+                    DefaultContents = preset.Contents,
+                    SortOrder = p
+                }, ct);
+            }
+        }
+    }
+
+    private static async Task EnsureDefaultPresetsAsync(SqliteConnection conn, string setId, string setName, CancellationToken ct)
+    {
+        var presets = DefaultPresetsFor(setName);
+        for (var i = 0; i < presets.Length; i++)
+        {
+            var preset = presets[i];
+            await using var check = conn.CreateCommand();
+            check.CommandText = "SELECT COUNT(*) FROM ToolPresets WHERE ToolSetId = $setId AND Name = $name";
+            check.Parameters.AddWithValue("$setId", setId);
+            check.Parameters.AddWithValue("$name", preset.Name);
+            if (Convert.ToInt32(await check.ExecuteScalarAsync(ct)) > 0) continue;
+            await InsertPresetAsync(conn, new ToolChestPresetModel
+            {
+                ToolSetId = setId,
+                Name = preset.Name,
+                Subtype = preset.Subtype,
+                Subject = preset.Subject,
+                Style = new AnnotationStyle
+                {
+                    StrokeColorHex = preset.Stroke,
+                    FillColorHex = preset.Fill,
+                    Opacity = 1,
+                    LineWidth = 2
+                },
+                DefaultContents = preset.Contents,
+                SortOrder = i
+            }, ct);
+        }
+    }
+
+    private static (string Name, AnnotationSubtype Subtype, string Subject, string Stroke, string Fill, string Contents)[]
+        DefaultPresetsFor(string setName) => setName switch
+    {
+        "My Tools" => [
+            ("Red Cloud", AnnotationSubtype.Cloud, "Revision Cloud", "#E53935", "#00000000", ""),
+            ("Yellow Highlight", AnnotationSubtype.Highlight, "Highlight", "#FDD835", "#FDD835", "")
+        ],
+        "Architect Review" => [
+            ("Review Cloud", AnnotationSubtype.Cloud, "Architect", "#1E88E5", "#00000000", ""),
+            ("Review Text", AnnotationSubtype.TextBox, "Architect", "#1E88E5", "#FFFFFF", "Review"),
+            ("Approval Stamp", AnnotationSubtype.Stamp, "Architect", "#2E7D32", "#E8F5E9", "APPROVED"),
+            ("Highlight", AnnotationSubtype.Highlight, "Architect", "#FDD835", "#FDD835", ""),
+            ("Arrow", AnnotationSubtype.Arrow, "Architect", "#1E88E5", "#00000000", ""),
+            ("Callout", AnnotationSubtype.Callout, "Architect", "#1E88E5", "#FFFFFF", "Provide detail"),
+            ("Revision Marker", AnnotationSubtype.Rectangle, "Architect", "#E53935", "#00000000", "")
+        ],
+        "Contractor Review" => [
+            ("RFI Marker", AnnotationSubtype.Note, "Contractor", "#FB8C00", "#FFF59D", "RFI"),
+            ("Issue Cloud", AnnotationSubtype.Cloud, "Contractor", "#FB8C00", "#00000000", ""),
+            ("Comment", AnnotationSubtype.TextBox, "Contractor", "#37474F", "#FFFFFF", ""),
+            ("Construction Note", AnnotationSubtype.Callout, "Contractor", "#37474F", "#FFFFFF", ""),
+            ("Check Marker", AnnotationSubtype.Ellipse, "Contractor", "#43A047", "#3343A047", "")
+        ],
+        "Engineer Review" => [
+            ("Structural Issue", AnnotationSubtype.Polygon, "Engineer", "#8E24AA", "#338E24AA", ""),
+            ("Electrical Issue", AnnotationSubtype.Cloud, "Engineer", "#FDD835", "#33FDD835", ""),
+            ("Mechanical Issue", AnnotationSubtype.Cloud, "Engineer", "#1E88E5", "#331E88E5", ""),
+            ("Inspection Marker", AnnotationSubtype.Note, "Engineer", "#43A047", "#FFF59D", "Inspect"),
+            ("Revision Arrow", AnnotationSubtype.Arrow, "Engineer", "#E53935", "#00000000", "")
+        ],
+        "General Measurements" => [
+            ("Distance", AnnotationSubtype.Distance, "Measurement", "#00897B", "#00000000", ""),
+            ("Perimeter", AnnotationSubtype.Perimeter, "Measurement", "#00897B", "#00000000", ""),
+            ("Area", AnnotationSubtype.Area, "Measurement", "#43A047", "#3343A047", ""),
+            ("Count", AnnotationSubtype.Count, "Measurement", "#FB8C00", "#33FB8C00", "")
+        ],
+        "Design Symbols" => [
+            ("Text Symbol", AnnotationSubtype.TextBox, "Symbol", "#37474F", "#FFFFFF", "Text"),
+            ("Rectangle", AnnotationSubtype.Rectangle, "Symbol", "#1E88E5", "#00000000", ""),
+            ("Circle", AnnotationSubtype.Ellipse, "Symbol", "#1E88E5", "#00000000", ""),
+            ("Cloud", AnnotationSubtype.Cloud, "Symbol", "#E53935", "#00000000", ""),
+            ("Arrow", AnnotationSubtype.Arrow, "Symbol", "#1E88E5", "#00000000", "")
+        ],
+        _ => []
+    };
 
     public async Task<IReadOnlyList<ToolSetModel>> LoadToolSetsAsync(CancellationToken ct = default)
     {
         await EnsureInitializedAsync(ct);
         await using var conn = new SqliteConnection(_connectionString);
         await conn.OpenAsync(ct);
+        await EnsureMissingDefaultGroupsAsync(conn, ct);
 
         var sets = new Dictionary<string, ToolSetModel>(StringComparer.Ordinal);
         var ordered = new List<ToolSetModel>();
@@ -199,6 +337,19 @@ public sealed class SqliteToolChestService : IToolChestService
         cmd.CommandText = "DELETE FROM ToolPresets WHERE Id = $id";
         cmd.Parameters.AddWithValue("$id", presetId);
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task RenamePresetAsync(ToolChestPresetModel preset, string newName, CancellationToken ct = default)
+    {
+        await EnsureInitializedAsync(ct);
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE ToolPresets SET Name = $name WHERE Id = $id";
+        cmd.Parameters.AddWithValue("$id", preset.Id);
+        cmd.Parameters.AddWithValue("$name", newName);
+        await cmd.ExecuteNonQueryAsync(ct);
+        preset.Name = newName;
     }
 
     private static async Task SeedDefaultToolSetsAsync(SqliteConnection conn, CancellationToken ct)

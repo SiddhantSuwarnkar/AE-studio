@@ -5,28 +5,30 @@
              Background="{StaticResource PanelSurfaceBrush}">
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="32" />
+            <RowDefinition Height="Auto" MinHeight="34" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
         <!-- Bottom Panel Header & Section Tabs -->
-        <DockPanel Grid.Row="0" Background="{StaticResource ToolbarSurfaceBrush}" LastChildFill="False" Margin="0,0,0,1">
-            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="6,3">
-                <Button Content="Markups List" Style="{StaticResource CompactToolbarButtonStyle}"
-                        Command="{Binding SelectSectionCommand}" CommandParameter="{x:Static vm:BottomPanelSection.Markups}"
-                        FontWeight="SemiBold" Margin="0,0,2,0" />
-                <Button Content="3D Model Tree" Style="{StaticResource CompactToolbarButtonStyle}"
-                        Command="{Binding SelectSectionCommand}" CommandParameter="{x:Static vm:BottomPanelSection.Model3D}"
-                        Margin="0,0,2,0" />
-                <Button Content="JavaScript" Style="{StaticResource CompactToolbarButtonStyle}"
-                        Command="{Binding SelectSectionCommand}" CommandParameter="{x:Static vm:BottomPanelSection.JavaScript}"
-                        Margin="0,0,10,0" />
+        <Border Grid.Row="0" Background="{StaticResource ToolbarSurfaceBrush}" Margin="0,0,0,1" Padding="6,2">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,1,8,1">
+                    <Button Content="Markups List" Style="{StaticResource CompactToolbarButtonStyle}"
+                            Command="{Binding SelectSectionCommand}" CommandParameter="{x:Static vm:BottomPanelSection.Markups}"
+                            FontWeight="SemiBold" Margin="0,0,2,0" />
+                    <Button Content="3D Model Tree" Style="{StaticResource CompactToolbarButtonStyle}"
+                            Command="{Binding SelectSectionCommand}" CommandParameter="{x:Static vm:BottomPanelSection.Model3D}"
+                            Margin="0,0,2,0" />
+                    <Button Content="JavaScript" Style="{StaticResource CompactToolbarButtonStyle}"
+                            Command="{Binding SelectSectionCommand}" CommandParameter="{x:Static vm:BottomPanelSection.JavaScript}" />
+                </StackPanel>
 
                 <!-- Markups Toolbar Controls -->
-                <StackPanel Orientation="Horizontal" Visibility="{Binding IsMarkupsSectionVisible, Converter={StaticResource BoolToVis}}">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,1,8,1"
+                            Visibility="{Binding IsMarkupsSectionVisible, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="Search:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
-                    <TextBox Width="140" Height="22" FontSize="11"
+                    <TextBox Width="130" Height="22" FontSize="11"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                              Margin="0,0,8,0" />
 
@@ -40,16 +42,16 @@
                     <Button Content="Collapse All" Style="{StaticResource CompactToolbarButtonStyle}" Click="CollapseAllGroups_Click" ToolTip="Collapse all groups" Margin="0,0,6,0" />
                     <ToggleButton Content="Filter List" Height="22" FontSize="11" IsChecked="{Binding IsFilterPanelVisible}" ToolTip="Show/hide Markups List filters" />
                 </StackPanel>
-            </StackPanel>
 
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,3"
-                        Visibility="{Binding IsMarkupsSectionVisible, Converter={StaticResource BoolToVis}}">
-                <Button Content="Columns" Style="{StaticResource CompactToolbarButtonStyle}" Click="ColumnsButton_Click" ToolTip="Show/hide Markups List columns" Margin="0,0,4,0" />
-                <Button Content="+ Custom Col" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding AddCustomColumnCommand}" ToolTip="Add a custom column" Margin="0,0,4,0" />
-                <Button Content="Export CSV" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ExportCsvCommand}" ToolTip="Export filtered markups to CSV" Margin="0,0,4,0" />
-                <Button Content="PDF Summary" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ExportPdfSummaryCommand}" ToolTip="Export a PDF Markup Summary report" />
-            </StackPanel>
-        </DockPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,1"
+                            Visibility="{Binding IsMarkupsSectionVisible, Converter={StaticResource BoolToVis}}">
+                    <Button Content="Columns" Style="{StaticResource CompactToolbarButtonStyle}" Click="ColumnsButton_Click" ToolTip="Show/hide Markups List columns" Margin="0,0,4,0" />
+                    <Button Content="+ Custom Col" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding AddCustomColumnCommand}" ToolTip="Add a custom column" Margin="0,0,4,0" />
+                    <Button Content="Export CSV" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ExportCsvCommand}" ToolTip="Export filtered markups to CSV" Margin="0,0,4,0" />
+                    <Button Content="PDF Summary" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ExportPdfSummaryCommand}" ToolTip="Export a PDF Markup Summary report" />
+                </StackPanel>
+            </WrapPanel>
+        </Border>
 
         <!-- Expandable Filter List Bar -->
         <Border Grid.Row="1"
@@ -70,6 +72,12 @@
 
                 <TextBlock Text="Layer:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
                 <ComboBox Width="115" Height="22" FontSize="11" ItemsSource="{Binding LayerOptions}" SelectedItem="{Binding SelectedLayerFilter}" Margin="0,0,10,0" />
+
+                <TextBlock Text="Type:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                <ComboBox Width="115" Height="22" FontSize="11" ItemsSource="{Binding TypeOptions}" SelectedItem="{Binding SelectedTypeFilter}" Margin="0,0,10,0" />
+
+                <TextBlock Text="Page:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                <ComboBox Width="90" Height="22" FontSize="11" ItemsSource="{Binding PageOptions}" SelectedItem="{Binding SelectedPageFilter}" Margin="0,0,10,0" />
 
                 <Button Content="Clear Filters" Style="{StaticResource CompactToolbarButtonStyle}" Command="{Binding ClearFiltersCommand}" />
             </WrapPanel>
@@ -95,6 +103,7 @@
                   GridLinesVisibility="Horizontal"
                   HeadersVisibility="Column"
                   SelectionMode="Single"
+                  MouseDoubleClick="MarkupsGrid_MouseDoubleClick"
                   Background="{StaticResource TableSurfaceBrush}"
                   Foreground="{StaticResource TextPrimaryBrush}"
                   RowBackground="{StaticResource TableSurfaceBrush}"
@@ -144,8 +153,30 @@
                 </ContextMenu>
             </DataGrid.ContextMenu>
             <DataGrid.Columns>
-                <DataGridTextColumn Header="Subject" Binding="{Binding Subject, UpdateSourceTrigger=PropertyChanged}" Width="165" MinWidth="100" />
-                <DataGridTextColumn Header="Page Label" Binding="{Binding PageLabel}" IsReadOnly="True" Width="95" MinWidth="70" />
+                <DataGridTemplateColumn Header="Subject" Width="165" MinWidth="100" SortMemberPath="Subject">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="18" Height="18" Margin="0,0,5,0" CornerRadius="2"
+                                        BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1"
+                                        Background="{StaticResource PanelHeaderBrush}">
+                                    <TextBlock Text="{Binding TypeIconGlyph}" HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" FontWeight="SemiBold" FontSize="10"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               ToolTip="{Binding TypeDisplay}" />
+                                </Border>
+                                <TextBlock Text="{Binding Subject}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                    <DataGridTemplateColumn.CellEditingTemplate>
+                        <DataTemplate>
+                            <TextBox Text="{Binding Subject, UpdateSourceTrigger=PropertyChanged}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellEditingTemplate>
+                </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Type" Binding="{Binding TypeDisplayName}" IsReadOnly="True" Width="95" MinWidth="75" />
+                    <DataGridTextColumn Header="Page" Binding="{Binding PageLabel}" IsReadOnly="True" Width="75" MinWidth="60" />
                 <DataGridTextColumn Header="Comments" Binding="{Binding Contents, UpdateSourceTrigger=PropertyChanged}" Width="240" MinWidth="160">
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock">
@@ -181,7 +212,21 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Layer" Binding="{Binding LayerName}" IsReadOnly="True" Width="115" MinWidth="80" />
+                <DataGridTemplateColumn Header="Layer" Width="115" MinWidth="80" SortMemberPath="LayerName">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding LayerVisibilityGlyph}"
+                                           Width="14" FontFamily="Segoe UI Symbol" Foreground="{StaticResource TextPrimaryBrush}"
+                                           ToolTip="Layer visibility" />
+                                <TextBlock Text="{Binding LayerLockGlyph}"
+                                           Width="14" FontFamily="Segoe UI Symbol" Foreground="{StaticResource TextPrimaryBrush}"
+                                           ToolTip="Layer lock" />
+                                <TextBlock Text="{Binding LayerName}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Space" Binding="{Binding Space, UpdateSourceTrigger=PropertyChanged}" Width="100" MinWidth="70" />
             </DataGrid.Columns>
         </DataGrid>

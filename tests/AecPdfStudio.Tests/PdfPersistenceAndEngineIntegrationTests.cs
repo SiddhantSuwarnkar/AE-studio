@@ -35,7 +35,9 @@ public sealed class PdfPersistenceAndEngineIntegrationTests : IDisposable
             blankPixels = baseBmp.BgraPixels;
         }
 
-        var allSubtypes = Enum.GetValues<AnnotationSubtype>();
+        var allSubtypes = Enum.GetValues<AnnotationSubtype>()
+            .TakeWhile(subtype => subtype != AnnotationSubtype.Distance)
+            .ToArray();
         var annotations = new List<AnnotationModel>();
         for (int i = 0; i < allSubtypes.Length; i++)
         {
@@ -302,6 +304,16 @@ public sealed class PdfPersistenceAndEngineIntegrationTests : IDisposable
         names.ShouldContain("General Measurements");
         names.ShouldContain("Design Symbols");
         names.ShouldContain("Construction Symbols");
+        names.ShouldContain("Recents");
+        names.Count(n => n == "Architect Review").ShouldBe(1);
+        var general = sets.Single(s => s.Name == "General Measurements");
+        general.Presets.Select(p => p.Subtype).ShouldContain(AnnotationSubtype.Distance);
+        general.Presets.Select(p => p.Subtype).ShouldContain(AnnotationSubtype.Perimeter);
+        general.Presets.Select(p => p.Subtype).ShouldContain(AnnotationSubtype.Area);
+        general.Presets.Select(p => p.Subtype).ShouldContain(AnnotationSubtype.Count);
+
+        var serviceRestart = await new SqliteToolChestService(dbPath).LoadToolSetsAsync();
+        serviceRestart.Count(s => s.Name == "Architect Review").ShouldBe(1);
 
         var customSet = await service1.CreateToolSetAsync("Custom Field Set");
         await service1.RenameToolSetAsync(customSet.Id, "Renamed Field Set");
@@ -314,6 +326,8 @@ public sealed class PdfPersistenceAndEngineIntegrationTests : IDisposable
             Style = new AnnotationStyle { StrokeColorHex = "#FB8C00", LineWidth = 2.5 }
         };
         await service1.AddPresetAsync(preset);
+        await service1.RenamePresetAsync(preset, "Renamed Fire Damper Cloud");
+        preset.Style.LineWidth.ShouldBe(2.5);
 
         // Reopen with a brand-new service instance pointing to the same SQLite file
         var service2 = new SqliteToolChestService(dbPath);
@@ -322,7 +336,7 @@ public sealed class PdfPersistenceAndEngineIntegrationTests : IDisposable
         reloadedCustom.ShouldNotBeNull();
         reloadedCustom!.Name.ShouldBe("Renamed Field Set");
         reloadedCustom.Presets.Count.ShouldBe(1);
-        reloadedCustom.Presets[0].Name.ShouldBe("Fire Damper Cloud");
+        reloadedCustom.Presets[0].Name.ShouldBe("Renamed Fire Damper Cloud");
         reloadedCustom.Presets[0].Style.StrokeColorHex.ShouldBe("#FB8C00");
     }
 

@@ -91,4 +91,39 @@ public static class PdfCoordinateTransform
             Math.Abs(p2.X - p1.X),
             Math.Abs(p2.Y - p1.Y));
     }
+
+    /// <summary>
+    /// Resizes a PDF rectangle by dragging one of the 8 screen-space handles:
+    /// 0=TL, 1=T, 2=TR, 3=L, 4=R, 5=BL, 6=B, 7=BR.
+    /// Operates in screen space so the dragged visual edge and anchored opposite edge
+    /// stay accurate across 0°, 90°, 180°, and 270° page rotations and all zoom levels.
+    /// </summary>
+    public static PdfRect ResizeRectByScreenHandle(
+        PdfRect originalPdfRect,
+        int screenHandleIndex,
+        double cursorScreenX,
+        double cursorScreenY,
+        double pageWidthPt,
+        double pageHeightPt,
+        double zoomPercent,
+        int rotationDegrees,
+        double minPdfSizePt = 8.0)
+    {
+        var scale = (zoomPercent / 100.0) * PointsToDip;
+        if (scale <= 0) scale = 1.0;
+
+        var (sx, sy, sw, sh) = PdfRectToScreen(originalPdfRect, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+        var sLeft = sx;
+        var sTop = sy;
+        var sRight = sx + sw;
+        var sBottom = sy + sh;
+        var minScreen = Math.Max(1.0, minPdfSizePt * scale);
+
+        if (screenHandleIndex is 0 or 3 or 5) sLeft = Math.Min(sRight - minScreen, cursorScreenX);
+        if (screenHandleIndex is 2 or 4 or 7) sRight = Math.Max(sLeft + minScreen, cursorScreenX);
+        if (screenHandleIndex is 0 or 1 or 2) sTop = Math.Min(sBottom - minScreen, cursorScreenY);
+        if (screenHandleIndex is 5 or 6 or 7) sBottom = Math.Max(sTop + minScreen, cursorScreenY);
+
+        return ScreenRectToPdf(sLeft, sTop, sRight - sLeft, sBottom - sTop, pageWidthPt, pageHeightPt, zoomPercent, rotationDegrees);
+    }
 }

@@ -94,7 +94,10 @@ public sealed class AnnotationGeometrySnapshot
     public required List<PdfPoint> Vertices { get; init; }
     public required List<List<PdfPoint>> InkStrokes { get; init; }
     public required List<PdfPoint> CalloutPoints { get; init; }
+    public List<PdfRect> QuadRects { get; init; } = [];
     public required double Rotation { get; init; }
+    public bool IsAppearanceDirty { get; init; }
+    public DateTimeOffset? ModifiedUtc { get; init; }
 
     public static AnnotationGeometrySnapshot Capture(AnnotationModel m) => new()
     {
@@ -103,7 +106,10 @@ public sealed class AnnotationGeometrySnapshot
         Vertices = [.. m.VerticesPdf],
         InkStrokes = [.. m.InkStrokesPdf.Select(s => s.ToList())],
         CalloutPoints = [.. m.CalloutPointsPdf],
-        Rotation = m.RotationDegrees
+        QuadRects = [.. m.QuadRectsPdf],
+        Rotation = m.RotationDegrees,
+        IsAppearanceDirty = m.IsAppearanceDirty,
+        ModifiedUtc = m.ModifiedUtc
     };
 
     public void Restore()
@@ -112,8 +118,10 @@ public sealed class AnnotationGeometrySnapshot
         Target.VerticesPdf = [.. Vertices];
         Target.InkStrokesPdf = [.. InkStrokes.Select(s => s.ToList())];
         Target.CalloutPointsPdf = [.. CalloutPoints];
+        Target.QuadRectsPdf = [.. QuadRects];
         Target.RotationDegrees = Rotation;
-        Target.ModifiedUtc = DateTimeOffset.UtcNow;
+        Target.IsAppearanceDirty = IsAppearanceDirty;
+        Target.ModifiedUtc = ModifiedUtc;
     }
 }
 
@@ -148,6 +156,10 @@ public sealed class UpdateAnnotationStyleCommand(
     string? oldLayerName = null,
     string? newLayerName = null) : IUndoableCommand
 {
+    private readonly bool _oldIsAppearanceDirty = target.IsAppearanceDirty;
+    private readonly DateTimeOffset? _oldModifiedUtc = target.ModifiedUtc;
+    private readonly DateTimeOffset _newModifiedUtc = DateTimeOffset.UtcNow;
+
     public string Description => $"Update {target.Subtype} properties";
 
     public void Execute()
@@ -158,7 +170,8 @@ public sealed class UpdateAnnotationStyleCommand(
         if (newStatus is not null) target.Status = newStatus;
         if (newLayerId is not null || oldLayerId is not null) target.LayerId = newLayerId;
         if (newLayerName is not null) target.LayerName = newLayerName;
-        target.ModifiedUtc = DateTimeOffset.UtcNow;
+        target.IsAppearanceDirty = true;
+        target.ModifiedUtc = _newModifiedUtc;
     }
 
     public void Undo()
@@ -169,7 +182,63 @@ public sealed class UpdateAnnotationStyleCommand(
         if (oldStatus is not null) target.Status = oldStatus;
         if (oldLayerId is not null || newLayerId is not null) target.LayerId = oldLayerId;
         if (oldLayerName is not null) target.LayerName = oldLayerName;
-        target.ModifiedUtc = DateTimeOffset.UtcNow;
+        target.IsAppearanceDirty = _oldIsAppearanceDirty;
+        target.ModifiedUtc = _oldModifiedUtc;
+    }
+}
+
+public enum AnnotationTextField
+{
+    Subject,
+    Author,
+    Contents,
+    Status
+}
+
+public sealed class UpdateAnnotationTextCommand(
+    AnnotationModel target,
+    AnnotationTextField textField,
+    string oldValue,
+    string newValue) : IUndoableCommand
+{
+    private readonly DateTimeOffset? _oldModifiedUtc = target.ModifiedUtc;
+    private readonly bool _oldIsAppearanceDirty = target.IsAppearanceDirty;
+    private readonly DateTimeOffset _newModifiedUtc = DateTimeOffset.UtcNow;
+
+    public string Description => $"Update {textField} for {target.Subtype}";
+
+    public void Execute()
+    {
+        SetValue(newValue);
+        target.ModifiedUtc = _newModifiedUtc;
+    }
+
+    public void Undo()
+    {
+        SetValue(oldValue);
+        target.ModifiedUtc = _oldModifiedUtc;
+        if (textField == AnnotationTextField.Contents)
+            target.IsAppearanceDirty = _oldIsAppearanceDirty;
+    }
+
+    private void SetValue(string value)
+    {
+        switch (textField)
+        {
+            case AnnotationTextField.Subject:
+                target.Subject = value;
+                break;
+            case AnnotationTextField.Author:
+                target.Author = value;
+                break;
+            case AnnotationTextField.Contents:
+                target.Contents = value;
+                target.IsAppearanceDirty = true;
+                break;
+            case AnnotationTextField.Status:
+                target.Status = value;
+                break;
+        }
     }
 }
 

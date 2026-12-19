@@ -40,7 +40,9 @@ public sealed class AnnotationAndCoordinateTests
     public void All21AnnotationSubtypes_CanBeCreatedSelectedMovedResizedStyledAndDeleted()
     {
         var tab = CreateTab();
-        var allSubtypes = Enum.GetValues<AnnotationSubtype>();
+        var allSubtypes = Enum.GetValues<AnnotationSubtype>()
+            .TakeWhile(subtype => subtype != AnnotationSubtype.Distance)
+            .ToArray();
         allSubtypes.Length.ShouldBe(21);
 
         foreach (var subtype in allSubtypes)
@@ -190,6 +192,186 @@ public sealed class AnnotationAndCoordinateTests
         vm.SelectedTab.FileName.ShouldBe("PlanA.pdf");
         vm.SelectedTab.Annotations.Count.ShouldBe(0);
         vm.MarkupsList.FilteredItems.Count.ShouldBe(0);
+    }
+
+    [Fact]
+    public void UndoRedo_TransformAnnotations_RestoresQuadRects_DirtyFlag_And_ModifiedDate()
+    {
+        var originalDate = new DateTimeOffset(2024, 5, 10, 14, 30, 0, TimeSpan.Zero);
+        var originalQuad = new PdfRect(100, 500, 120, 14);
+        var model = new AnnotationModel
+        {
+            PageIndex = 0,
+            Subtype = AnnotationSubtype.Highlight,
+            Subject = "Highlight",
+            BoundsPdf = originalQuad,
+            QuadRectsPdf = [originalQuad],
+            IsAppearanceDirty = false,
+            ModifiedUtc = originalDate
+        };
+
+        var before = AnnotationGeometrySnapshot.Capture(model);
+        var movedQuad = new PdfRect(150, 460, 180, 22);
+        model.BoundsPdf = movedQuad;
+        model.QuadRectsPdf = [movedQuad];
+        model.IsAppearanceDirty = true;
+        model.ModifiedUtc = DateTimeOffset.UtcNow;
+        var after = AnnotationGeometrySnapshot.Capture(model);
+
+        var undoRedo = new UndoRedoManager();
+        undoRedo.Execute(new TransformAnnotationsCommand([before], [after], "Move/Resize"));
+
+        model.QuadRectsPdf[0].ShouldBe(movedQuad);
+        model.IsAppearanceDirty.ShouldBeTrue();
+
+        undoRedo.Undo();
+        model.BoundsPdf.ShouldBe(originalQuad);
+        model.QuadRectsPdf.Count.ShouldBe(1);
+        model.QuadRectsPdf[0].ShouldBe(originalQuad);
+        model.IsAppearanceDirty.ShouldBeFalse();
+        model.ModifiedUtc.ShouldBe(originalDate);
+
+        undoRedo.Redo();
+        model.BoundsPdf.ShouldBe(movedQuad);
+        model.QuadRectsPdf[0].ShouldBe(movedQuad);
+        model.IsAppearanceDirty.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void UndoRedo_UpdateAnnotationStyleAndContents_RestoresOriginalState()
+    {
+        var originalDate = new DateTimeOffset(2023, 8, 1, 9, 15, 0, TimeSpan.Zero);
+        var originalStyle = new AnnotationStyle { StrokeColorHex = "#1565C0", LineWidth = 1.5, Opacity = 0.8 };
+        var newStyle = new AnnotationStyle { StrokeColorHex = "#E53935", LineWidth = 4.0, Opacity = 1.0 };
+
+        var model = new AnnotationModel
+        {
+            PageIndex = 0,
+            Subtype = AnnotationSubtype.TextBox,
+            Subject = "Note",
+            Contents = "Original text",
+            Style = originalStyle.Clone(),
+            IsAppearanceDirty = false,
+            ModifiedUtc = originalDate
+        };
+
+        var undoRedo = new UndoRedoManager();
+        undoRedo.Execute(new UpdateAnnotationStyleCommand(
+            model,
+            originalStyle,
+            newStyle,
+            oldContents: "Original text",
+            newContents: "Updated text"));
+
+        model.Contents.ShouldBe("Updated text");
+        model.Style.StrokeColorHex.ShouldBe("#E53935");
+        model.IsAppearanceDirty.ShouldBeTrue();
+
+        undoRedo.Undo();
+        model.Contents.ShouldBe("Original text");
+        model.Style.StrokeColorHex.ShouldBe("#1565C0");
+        model.Style.LineWidth.ShouldBe(1.5);
+        model.IsAppearanceDirty.ShouldBeFalse();
+        model.ModifiedUtc.ShouldBe(originalDate);
+
+        undoRedo.Redo();
+        model.Contents.ShouldBe("Updated text");
+        model.Style.StrokeColorHex.ShouldBe("#E53935");
+        model.IsAppearanceDirty.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(612, 792, 50.0)]
+    [InlineData(612, 792, 100.0)]
+    [InlineData(612, 792, 150.0)]
+    [InlineData(612, 792, 200.0)]
+    [InlineData(3024, 2160, 50.0)]
+    [InlineData(3024, 2160, 100.0)]
+    [InlineData(3024, 2160, 150.0)]
+    [InlineData(3024, 2160, 200.0)]
+    public void PdfCoordinateTransform_LargeFormatAndStandardPages_50To200Zoom_RoundTrip(
+        double pageW, double pageH, double zoomPercent)
+    {
+        var rect = new PdfRect(pageW * 0.25, pageH * 0.35, 140, 65);
+        foreach (var rot in new[] { 0, 90, 180, 270 })
+        {
+            var s = PdfCoordinateTransform.PdfRectToScreen(rect, pageW, pageH, zoomPercent, rot);
+            var back = PdfCoordinateTransform.ScreenRectToPdf(s.X, s.Y, s.Width, s.Height, pageW, pageH, zoomPercent, rot);
+            back.X.ShouldBe(rect.X, 0.01);
+            back.Y.ShouldBe(rect.Y, 0.01);
+            back.Width.ShouldBe(rect.Width, 0.01);
+            back.Height.ShouldBe(rect.Height, 0.01);
+        }
+    }
+
+    [Theory]
+    [InlineData(612, 792, 50.0, 0)]
+    [InlineData(612, 792, 100.0, 90)]
+    [InlineData(612, 792, 200.0, 180)]
+    [InlineData(612, 792, 100.0, 270)]
+    [InlineData(3024, 2160, 50.0, 90)]
+    [InlineData(3024, 2160, 100.0, 180)]
+    [InlineData(3024, 2160, 200.0, 270)]
+    public void ResizeRectByScreenHandle_All8Handles_AnchorOppositeEdges_AcrossRotationsZoomsAndPageSizes(
+        double pageW, double pageH, double zoomPercent, int rotationDegrees)
+    {
+        var origPdf = new PdfRect(pageW * 0.25, pageH * 0.30, 160, 100);
+        var (sx, sy, sw, sh) = PdfCoordinateTransform.PdfRectToScreen(origPdf, pageW, pageH, zoomPercent, rotationDegrees);
+        var sLeft = sx;
+        var sTop = sy;
+        var sRight = sx + sw;
+        var sBottom = sy + sh;
+        var delta = 24.0;
+
+        for (var handle = 0; handle < 8; handle++)
+        {
+            var movesLeft = handle is 0 or 3 or 5;
+            var movesRight = handle is 2 or 4 or 7;
+            var movesTop = handle is 0 or 1 or 2;
+            var movesBottom = handle is 5 or 6 or 7;
+
+            var cursorX = movesLeft ? sLeft - delta : movesRight ? sRight + delta : (sLeft + sRight) / 2.0;
+            var cursorY = movesTop ? sTop - delta : movesBottom ? sBottom + delta : (sTop + sBottom) / 2.0;
+
+            var resizedPdf = PdfCoordinateTransform.ResizeRectByScreenHandle(
+                origPdf, handle, cursorX, cursorY, pageW, pageH, zoomPercent, rotationDegrees, minPdfSizePt: 8.0);
+
+            resizedPdf.Width.ShouldBeGreaterThan(0);
+            resizedPdf.Height.ShouldBeGreaterThan(0);
+
+            var (rx, ry, rw, rh) = PdfCoordinateTransform.PdfRectToScreen(resizedPdf, pageW, pageH, zoomPercent, rotationDegrees);
+            var rLeft = rx;
+            var rTop = ry;
+            var rRight = rx + rw;
+            var rBottom = ry + rh;
+
+            // Dragged edge(s) must move to cursor; opposite edge(s) must stay anchored.
+            if (movesLeft) rLeft.ShouldBe(cursorX, 0.05); else rLeft.ShouldBe(sLeft, 0.05);
+            if (movesRight) rRight.ShouldBe(cursorX, 0.05); else rRight.ShouldBe(sRight, 0.05);
+            if (movesTop) rTop.ShouldBe(cursorY, 0.05); else rTop.ShouldBe(sTop, 0.05);
+            if (movesBottom) rBottom.ShouldBe(cursorY, 0.05); else rBottom.ShouldBe(sBottom, 0.05);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(90)]
+    [InlineData(180)]
+    [InlineData(270)]
+    public void ResizeRectByScreenHandle_DraggingPastOppositeEdge_ClampsWithoutInvertingBounds(int rotationDegrees)
+    {
+        const double pageW = 612;
+        const double pageH = 792;
+        const double zoom = 100.0;
+        var origPdf = new PdfRect(150, 300, 120, 80);
+        var (sx, sy, sw, sh) = PdfCoordinateTransform.PdfRectToScreen(origPdf, pageW, pageH, zoom, rotationDegrees);
+
+        // Drag screen-left handle (3) far past the screen-right edge
+        var clamped = PdfCoordinateTransform.ResizeRectByScreenHandle(
+            origPdf, 3, sx + sw + 200, sy + sh / 2.0, pageW, pageH, zoom, rotationDegrees, minPdfSizePt: 8.0);
+
+        clamped.Width.ShouldBeGreaterThanOrEqualTo(7.9);
+        clamped.Height.ShouldBeGreaterThanOrEqualTo(7.9);
     }
 
     private static DocumentTabViewModel CreateTab()

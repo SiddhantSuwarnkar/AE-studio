@@ -13,5 +13,10 @@ public interface IToolChestService
     Task DeleteToolSetAsync(string toolSetId, CancellationToken ct = default);
     Task<ToolChestPresetModel> AddPresetAsync(ToolChestPresetModel preset, CancellationToken ct = default);
     Task UpdatePresetAsync(ToolChestPresetModel preset, CancellationToken ct = default);
+    Task RenamePresetAsync(ToolChestPresetModel preset, string newName, CancellationToken ct = default)
+    {
+        preset.Name = newName;
+        return UpdatePresetAsync(preset, ct);
+    }
     Task DeletePresetAsync(string presetId, CancellationToken ct = default);
 }

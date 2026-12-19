@@ -30,6 +30,7 @@ public sealed class PageOverlayCanvas : Image
     private PdfPoint _dragStartPdf;
     private AnnotationModel? _previewModel;
     private List<PdfPoint> _polyVertices = [];
+    private readonly List<PdfPoint> _calibrationPoints = [];
     private List<AnnotationGeometrySnapshot> _transformBefore = [];
     private int _activeHandleIndex = -1;
     private PdfRect? _marqueePdf;
@@ -140,8 +141,49 @@ public sealed class PageOverlayCanvas : Image
         var pos = e.GetPosition(this);
         var pdfPt = ScreenToPdf(pos);
 
+        if (_mainVm.IsCalibratingMeasurement)
+        {
+            _calibrationPoints.Add(pdfPt);
+            if (_calibrationPoints.Count == 1)
+            {
+                _mainVm.StatusMessage = "Select the second calibration point.";
+                e.Handled = true;
+                return;
+            }
+
+            var pdfDistance = MeasurementCalculator.PointDistance(_calibrationPoints[0], _calibrationPoints[1]);
+            _mainVm.CalibrationPdfDistance = pdfDistance;
+            var pageIndex = _mainVm.SelectedTab.CurrentPage - 1;
+            var existing = _mainVm.SelectedTab.PageMeasurementCalibrations.FirstOrDefault(c => c.PageIndex == pageIndex);
+            if (existing is null)
+            {
+                _mainVm.SelectedTab.PageMeasurementCalibrations.Add(new PageMeasurementCalibration
+                {
+                    PageIndex = pageIndex,
+                    ReferencePdfDistance = pdfDistance,
+                    KnownWorldDistance = _mainVm.CalibrationWorldDistance,
+                    Unit = _mainVm.CalibrationUnit,
+                    Precision = _mainVm.MeasurementPrecision
+                });
+            }
+            else
+            {
+                existing.ReferencePdfDistance = pdfDistance;
+                existing.KnownWorldDistance = _mainVm.CalibrationWorldDistance;
+                existing.Unit = _mainVm.CalibrationUnit;
+                existing.Precision = _mainVm.MeasurementPrecision;
+            }
+            _mainVm.SelectedTab.IsModified = true;
+            _mainVm.IsCalibratingMeasurement = false;
+            _mainVm.StatusMessage = $"Page calibration set from {pdfDistance:F2} PDF points.";
+            _calibrationPoints.Clear();
+            e.Handled = true;
+            return;
+        }
+
         // Multi-click polygon/cloud/polyline/arc completion on double-click
-        if (e.ClickCount == 2 && _polyVertices.Count >= 2 && _mainVm.ActiveToolSubtype is AnnotationSubtype.Polygon or AnnotationSubtype.Polyline or AnnotationSubtype.Cloud or AnnotationSubtype.CloudPlus or AnnotationSubtype.Arc)
+        if (e.ClickCount == 2 && _polyVertices.Count >= 2 && _mainVm.ActiveToolSubtype is AnnotationSubtype.Polygon or AnnotationSubtype.Polyline or AnnotationSubtype.Cloud or AnnotationSubtype.CloudPlus or AnnotationSubtype.Arc
+            or AnnotationSubtype.Perimeter or AnnotationSubtype.Area or AnnotationSubtype.Count)
         {
             FinishPolyAnnotation();
             e.Handled = true;
@@ -158,10 +200,17 @@ public sealed class PageOverlayCanvas : Image
                 {
                     Owner = Application.Current?.MainWindow
                 };
-                if (dlg.ShowDialog() == true)
+                if (dlg.ShowDialog() == true && dlg.ResultText != hitEdit.Contents)
                 {
-                    hitEdit.Contents = dlg.ResultText;
-                    hitEdit.Model.IsAppearanceDirty = true;
+                    var oldContents = hitEdit.Contents;
+                    var styleSnap = hitEdit.Model.Style.Clone();
+                    tab.UndoRedo.Execute(new UpdateAnnotationStyleCommand(
+                        hitEdit.Model,
+                        styleSnap,
+                        styleSnap,
+                        oldContents: oldContents,
+                        newContents: dlg.ResultText));
+                    hitEdit.NotifyAllChanged();
                     tab.IsModified = true;
                     _ = tab.SuppressAndInvalidatePagesAsync([hitEdit]);
                     _mainVm.MarkupsList.RefreshFilter();
@@ -271,11 +320,18 @@ public sealed class PageOverlayCanvas : Image
             return;
         }
 
-        if (subtype is AnnotationSubtype.Polygon or AnnotationSubtype.Polyline or AnnotationSubtype.Cloud or AnnotationSubtype.CloudPlus or AnnotationSubtype.Arc)
+        if (subtype is AnnotationSubtype.Polygon or AnnotationSubtype.Polyline or AnnotationSubtype.Cloud or AnnotationSubtype.CloudPlus or AnnotationSubtype.Arc
+            or AnnotationSubtype.Distance or AnnotationSubtype.Perimeter or AnnotationSubtype.Area or AnnotationSubtype.Count)
         {
             _polyVertices.Add(pdfPt);
             _previewModel = CreateBaseModel(subtype, ComputeBounds(_polyVertices));
             _previewModel.VerticesPdf = [.. _polyVertices];
+            if (subtype == AnnotationSubtype.Distance && _polyVertices.Count >= 2)
+                FinishPolyAnnotation();
+            else if (subtype == AnnotationSubtype.Count)
+            {
+                _previewModel.MeasurementValue = _polyVertices.Count;
+            }
             if (subtype == AnnotationSubtype.Arc && _polyVertices.Count >= 3)
                 FinishPolyAnnotation();
             Redraw();
@@ -347,6 +403,7 @@ public sealed class PageOverlayCanvas : Image
                 snap.Target.VerticesPdf = snap.Vertices.Select(v => new PdfPoint(v.X + dx, v.Y + dy)).ToList();
                 snap.Target.CalloutPointsPdf = snap.CalloutPoints.Select(v => new PdfPoint(v.X + dx, v.Y + dy)).ToList();
                 snap.Target.InkStrokesPdf = snap.InkStrokes.Select(s => s.Select(v => new PdfPoint(v.X + dx, v.Y + dy)).ToList()).ToList();
+                snap.Target.QuadRectsPdf = snap.QuadRects.Select(q => new PdfRect(q.X + dx, q.Y + dy, q.Width, q.Height)).ToList();
             }
             Redraw();
             return;
@@ -367,14 +424,16 @@ public sealed class PageOverlayCanvas : Image
         {
             var snap = _transformBefore[0];
             var b = snap.Bounds;
-            double left = b.Left, bottom = b.Bottom, right = b.Right, top = b.Top;
-
-            if (_activeHandleIndex is 0 or 3 or 5) left = Math.Min(right - 8, pdfPt.X);
-            if (_activeHandleIndex is 2 or 4 or 7) right = Math.Max(left + 8, pdfPt.X);
-            if (_activeHandleIndex is 0 or 1 or 2) top = Math.Max(bottom + 8, pdfPt.Y);
-            if (_activeHandleIndex is 5 or 6 or 7) bottom = Math.Min(top - 8, pdfPt.Y);
-
-            var newBounds = new PdfRect(left, bottom, right - left, top - bottom);
+            var newBounds = PdfCoordinateTransform.ResizeRectByScreenHandle(
+                b,
+                _activeHandleIndex,
+                pos.X,
+                pos.Y,
+                _pageVm.Info.WidthPoints,
+                _pageVm.Info.HeightPoints,
+                tab.ZoomPercent,
+                tab.RotationDegrees,
+                minPdfSizePt: 8.0);
             snap.Target.BoundsPdf = newBounds;
 
             var oldW = Math.Max(1e-3, b.Width);
@@ -386,7 +445,7 @@ public sealed class PageOverlayCanvas : Image
             snap.Target.VerticesPdf = snap.Vertices.Select(ScalePt).ToList();
             snap.Target.CalloutPointsPdf = snap.CalloutPoints.Select(ScalePt).ToList();
             snap.Target.InkStrokesPdf = snap.InkStrokes.Select(s => s.Select(ScalePt).ToList()).ToList();
-            snap.Target.QuadRectsPdf = snap.Target.QuadRectsPdf.Select(q =>
+            snap.Target.QuadRectsPdf = snap.QuadRects.Select(q =>
                 new PdfRect(
                     newBounds.Left + (q.Left - b.Left) * sx,
                     newBounds.Bottom + (q.Bottom - b.Bottom) * sy,
@@ -512,7 +571,8 @@ public sealed class PageOverlayCanvas : Image
 
     private void OnMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (_polyVertices.Count >= 2)
+        if (_polyVertices.Count >= 2 ||
+            (_mainVm?.ActiveToolSubtype == AnnotationSubtype.Count && _polyVertices.Count >= 1))
         {
             FinishPolyAnnotation();
             e.Handled = true;
@@ -521,7 +581,9 @@ public sealed class PageOverlayCanvas : Image
 
     private void FinishPolyAnnotation()
     {
-        if (_mainVm?.SelectedTab is null || _mainVm.ActiveToolSubtype is null || _polyVertices.Count < 2)
+        if (_mainVm?.SelectedTab is null || _mainVm.ActiveToolSubtype is null ||
+            (_mainVm.ActiveToolSubtype != AnnotationSubtype.Count && _polyVertices.Count < 2) ||
+            (_mainVm.ActiveToolSubtype == AnnotationSubtype.Count && _polyVertices.Count < 1))
         {
             _polyVertices.Clear();
             _previewModel = null;
@@ -531,6 +593,37 @@ public sealed class PageOverlayCanvas : Image
         var subtype = _mainVm.ActiveToolSubtype.Value;
         var model = CreateBaseModel(subtype, ComputeBounds(_polyVertices));
         model.VerticesPdf = [.. _polyVertices];
+
+        if (subtype is AnnotationSubtype.Distance or AnnotationSubtype.Perimeter or AnnotationSubtype.Area or AnnotationSubtype.Count)
+        {
+            var calibration = _mainVm.GetPageMeasurementCalibration(_pageVm?.PageIndex ?? model.PageIndex);
+            switch (subtype)
+            {
+                case AnnotationSubtype.Distance:
+                    model.MeasurementValue = MeasurementCalculator.ConvertPdfPointsToWorld(
+                        MeasurementCalculator.Distance(_polyVertices), calibration);
+                    model.Contents = MeasurementCalculator.Format(model.MeasurementValue,
+                        calibration?.Unit ?? model.MeasurementUnit, calibration?.Precision ?? model.MeasurementPrecision);
+                    break;
+                case AnnotationSubtype.Perimeter:
+                    model.MeasurementValue = MeasurementCalculator.ConvertPdfPointsToWorld(
+                        MeasurementCalculator.Distance([.. _polyVertices, _polyVertices[0]]), calibration);
+                    model.Contents = MeasurementCalculator.Format(model.MeasurementValue,
+                        calibration?.Unit ?? model.MeasurementUnit, calibration?.Precision ?? model.MeasurementPrecision);
+                    break;
+                case AnnotationSubtype.Area:
+                    model.MeasurementValue = MeasurementCalculator.ConvertPdfAreaToWorld(
+                        MeasurementCalculator.ClosedArea(_polyVertices), calibration);
+                    model.MeasurementUnit = calibration?.Unit ?? model.MeasurementUnit;
+                    model.Contents = MeasurementCalculator.Format(model.MeasurementValue,
+                        model.MeasurementUnit, calibration?.Precision ?? model.MeasurementPrecision) + "²";
+                    break;
+                case AnnotationSubtype.Count:
+                    model.MeasurementValue = _polyVertices.Count;
+                    model.Contents = _polyVertices.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    break;
+            }
+        }
 
         if (subtype == AnnotationSubtype.CloudPlus)
         {
@@ -593,10 +686,12 @@ public sealed class PageOverlayCanvas : Image
     private AnnotationItemViewModel? HitTest(PdfPoint pt)
     {
         if (_mainVm?.SelectedTab is null || _pageVm is null) return null;
+        var scale = Math.Max(0.1, (_mainVm.SelectedTab.ZoomPercent / 100.0) * PdfCoordinateTransform.PointsToDip);
+        var pdfTolerance = 6.0 / scale; // Consistent 6 DIP screen hit tolerance across all zoom levels
         return _mainVm.SelectedTab.Annotations
             .Where(a => a.PageIndex == _pageVm.PageIndex && a.IsVisible)
             .Reverse()
-            .FirstOrDefault(a => a.Model.BoundsPdf.Contains(pt, tolerance: 8));
+            .FirstOrDefault(a => a.Model.BoundsPdf.Contains(pt, tolerance: pdfTolerance));
     }
 
     private int HitTestHandle(Point screenPos, AnnotationModel m)

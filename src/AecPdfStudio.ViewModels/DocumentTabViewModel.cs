@@ -84,6 +84,9 @@ public sealed partial class DocumentTabViewModel : ObservableObject, IDisposable
     public ObservableCollection<LayerItemViewModel> Layers { get; } = [];
     public ObservableCollection<Pdf3DNodeModel> ThreeDNodes { get; } = [];
     public ObservableCollection<PdfJavaScriptEntry> JavaScriptEntries { get; } = [];
+    public IReadOnlyList<string> CustomColumnNames => Model.CustomColumnNames;
+    public IReadOnlyList<AnnotationRelationshipModel> Relationships => Model.Relationships;
+    public List<PageMeasurementCalibration> PageMeasurementCalibrations => Model.PageMeasurementCalibrations;
 
     private string GetPageLabel(int pageIndex)
         => pageIndex >= 0 && pageIndex < Model.PageLabels.Count && !string.IsNullOrWhiteSpace(Model.PageLabels[pageIndex])

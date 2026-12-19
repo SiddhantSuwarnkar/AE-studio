@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
+using AecPdfStudio.Core.Annotations;
 using AecPdfStudio.ViewModels;
 
 namespace AecPdfStudio.Desktop.Controls;
@@ -12,6 +13,7 @@ public partial class BottomMarkupsPanelControl : UserControl
 {
     private MarkupsListViewModel? _vm;
     private ICollectionView? _collectionView;
+    private readonly Dictionary<(string AnnotationId, string Column), string> _editOriginals = [];
 
     public BottomMarkupsPanelControl()
     {
@@ -47,7 +49,7 @@ public partial class BottomMarkupsPanelControl : UserControl
     private void SyncCustomColumns()
     {
         if (_vm is null) return;
-        const int baseColumnCount = 9;
+        const int baseColumnCount = 10;
         while (MarkupsGrid.Columns.Count > baseColumnCount)
             MarkupsGrid.Columns.RemoveAt(MarkupsGrid.Columns.Count - 1);
 
@@ -145,14 +147,67 @@ public partial class BottomMarkupsPanelControl : UserControl
         if (e.Row.Item is AnnotationItemViewModel item && item.IsEffectivelyLocked)
         {
             e.Cancel = true;
+            return;
         }
+
+        if (e.Row.Item is not AnnotationItemViewModel editedItem) return;
+        var column = e.Column.Header?.ToString() ?? string.Empty;
+        var original = column switch
+        {
+            "Subject" => editedItem.Subject,
+            "Comments" => editedItem.Contents,
+            "Author" => editedItem.Author,
+            "Status" => editedItem.Status,
+            _ => string.Empty
+        };
+        _editOriginals[(editedItem.Id, column)] = original;
     }
 
     private void MarkupsGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
     {
-        if (e.EditAction == DataGridEditAction.Commit && DataContext is MarkupsListViewModel)
+        if (e.EditAction == DataGridEditAction.Commit &&
+            e.Row.Item is AnnotationItemViewModel item &&
+            DataContext is MarkupsListViewModel vm)
         {
+            var column = e.Column.Header?.ToString() ?? string.Empty;
+            var key = (item.Id, column);
+            if (_editOriginals.Remove(key, out var original))
+            {
+                var field = column switch
+                {
+                    "Subject" => AnnotationTextField.Subject,
+                    "Comments" => AnnotationTextField.Contents,
+                    "Author" => AnnotationTextField.Author,
+                    "Status" => AnnotationTextField.Status,
+                    _ => (AnnotationTextField?)null
+                };
+                if (field is not null)
+                {
+                    var newValue = e.EditingElement switch
+                    {
+                        TextBox textBox => textBox.Text,
+                        ComboBox comboBox => comboBox.SelectedItem?.ToString() ?? comboBox.Text,
+                        _ => column switch
+                        {
+                            "Subject" => item.Subject,
+                            "Comments" => item.Contents,
+                            "Author" => item.Author,
+                            "Status" => item.Status,
+                            _ => string.Empty
+                        }
+                    };
+                    vm.CommitTextEdit(item, field.Value, original, newValue);
+                }
+            }
             Dispatcher.BeginInvoke(() => _collectionView?.Refresh());
+        }
+    }
+
+    private void MarkupsGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (DataContext is MarkupsListViewModel vm && vm.SelectedRow is not null)
+        {
+            vm.ActivateMarkup(vm.SelectedRow);
         }
     }
 

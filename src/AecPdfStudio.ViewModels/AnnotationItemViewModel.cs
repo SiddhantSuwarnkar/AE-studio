@@ -35,6 +35,60 @@ public sealed partial class AnnotationItemViewModel : ObservableObject
     }
     public AnnotationSubtype Subtype => Model.Subtype;
     public string TypeDisplay => Model.Subtype.ToString();
+    public string TypeDisplayName => Model.Subtype switch
+    {
+        AnnotationSubtype.TextBox => "Text Box",
+        AnnotationSubtype.Typewriter => "Typewriter",
+        AnnotationSubtype.Note => "Note",
+        AnnotationSubtype.Callout => "Callout",
+        AnnotationSubtype.Pen => "Ink",
+        AnnotationSubtype.Highlight => "Highlight",
+        AnnotationSubtype.Underline => "Underline",
+        AnnotationSubtype.Strikeout => "Strikeout",
+        AnnotationSubtype.Squiggly => "Squiggly",
+        AnnotationSubtype.Eraser => "Eraser",
+        AnnotationSubtype.Line => "Line",
+        AnnotationSubtype.Arrow => "Arrow",
+        AnnotationSubtype.Arc => "Arc",
+        AnnotationSubtype.Polyline => "Polyline",
+        AnnotationSubtype.Rectangle => "Rectangle",
+        AnnotationSubtype.Ellipse => "Ellipse",
+        AnnotationSubtype.Polygon => "Polygon",
+        AnnotationSubtype.Cloud => "Cloud",
+        AnnotationSubtype.CloudPlus => "Cloud+",
+        AnnotationSubtype.Image => "Image",
+        AnnotationSubtype.Stamp => "Stamp",
+        AnnotationSubtype.Distance => "Distance",
+        AnnotationSubtype.Perimeter => "Perimeter",
+        AnnotationSubtype.Area => "Area",
+        AnnotationSubtype.Count => "Count",
+        _ => Model.Subtype.ToString()
+    };
+    public string TypeIconGlyph => Model.Subtype switch
+    {
+        AnnotationSubtype.TextBox => "T",
+        AnnotationSubtype.Typewriter => "T",
+        AnnotationSubtype.Note => "N",
+        AnnotationSubtype.Callout => "C",
+        AnnotationSubtype.Pen => "P",
+        AnnotationSubtype.Highlight => "H",
+        AnnotationSubtype.Underline => "U",
+        AnnotationSubtype.Strikeout => "S",
+        AnnotationSubtype.Squiggly => "~",
+        AnnotationSubtype.Eraser => "E",
+        AnnotationSubtype.Line => "/",
+        AnnotationSubtype.Arrow => "\u2192",
+        AnnotationSubtype.Arc => "\u2329",
+        AnnotationSubtype.Polyline => "\u22BF",
+        AnnotationSubtype.Rectangle => "\u25A1",
+        AnnotationSubtype.Ellipse => "\u25CB",
+        AnnotationSubtype.Polygon => "\u25B3",
+        AnnotationSubtype.Cloud => "\u2601",
+        AnnotationSubtype.CloudPlus => "\u2601+",
+        AnnotationSubtype.Image => "\u25A7",
+        AnnotationSubtype.Stamp => "*",
+        _ => "?"
+    };
 
     public string Subject
     {
@@ -111,7 +165,7 @@ public sealed partial class AnnotationItemViewModel : ObservableObject
     }
 
     public string SpaceDisplay => string.IsNullOrWhiteSpace(Model.Space) ? "(None)" : Model.Space;
-    public string DateGroupKey => (Model.ModifiedUtc ?? Model.CreatedUtc)?.ToLocalTime().ToString("yyyy-MM-dd") ?? "(No Date)";
+    public string DateGroupKey => (Model.CreatedUtc ?? Model.ModifiedUtc)?.ToLocalTime().ToString("yyyy-MM-dd") ?? "(No Date)";
 
     public string GetCustomValue(string columnName)
         => Model.CustomColumns.TryGetValue(columnName, out var v) ? v : string.Empty;
@@ -150,6 +204,7 @@ public sealed partial class AnnotationItemViewModel : ObservableObject
             OnPropertyChanged(nameof(IsLayerUnlocked));
             OnPropertyChanged(nameof(IsEffectivelyLocked));
             OnPropertyChanged(nameof(IsEditable));
+            OnPropertyChanged(nameof(LayerLockGlyph));
         }
     }
 
@@ -165,10 +220,15 @@ public sealed partial class AnnotationItemViewModel : ObservableObject
             if (Model.IsVisible == value) return;
             Model.IsVisible = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(LayerVisibilityGlyph));
         }
     }
+    public string LayerVisibilityGlyph => IsVisible ? "\u25CF" : "\u25CB";
+    public string LayerLockGlyph => IsLayerLocked ? "\u25A0" : string.Empty;
 
-    public string DateDisplay => (Model.ModifiedUtc ?? Model.CreatedUtc)?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? string.Empty;
+    public string CreatedDateDisplay => Model.CreatedUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? string.Empty;
+    public string ModifiedDateDisplay => Model.ModifiedUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? string.Empty;
+    public string DateDisplay => CreatedDateDisplay;
 
     public string CustomSummary => Model.CustomColumns.Count == 0
         ? string.Empty

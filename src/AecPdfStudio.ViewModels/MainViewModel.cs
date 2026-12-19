@@ -155,6 +155,99 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _statusMessage = "Ready — Open a PDF via File > Open or Ctrl+O";
 
+    [ObservableProperty]
+    private double _calibrationPdfDistance;
+
+    [ObservableProperty]
+    private double _calibrationWorldDistance;
+
+    [ObservableProperty]
+    private MeasurementUnit _calibrationUnit = MeasurementUnit.Feet;
+
+    [ObservableProperty]
+    private int _measurementPrecision = 2;
+
+    [ObservableProperty]
+    private bool _measurementSeparateYScale;
+
+    [ObservableProperty]
+    private double _measurementScaleX = 1;
+
+    [ObservableProperty]
+    private double _measurementScaleY = 1;
+
+    [ObservableProperty]
+    private string _measurementPreset = "Custom";
+
+    [ObservableProperty]
+    private string _measurementSubject = string.Empty;
+
+    [ObservableProperty]
+    private string _measurementLabel = string.Empty;
+
+    [ObservableProperty]
+    private bool _isCalibratingMeasurement;
+
+    [RelayCommand]
+    private void StartPageCalibration()
+    {
+        if (SelectedTab is null)
+        {
+            StatusMessage = "Open a PDF before calibrating.";
+            return;
+        }
+        if (CalibrationWorldDistance <= 0)
+        {
+            StatusMessage = "Enter a known real-world distance before selecting two points.";
+            return;
+        }
+        IsCalibratingMeasurement = true;
+        StatusMessage = "Select the first calibration point.";
+    }
+
+    public IReadOnlyList<MeasurementUnit> MeasurementUnits { get; } =
+        Enum.GetValues<MeasurementUnit>();
+
+    [RelayCommand]
+    private void ApplyPageMeasurementCalibration()
+    {
+        if (SelectedTab is null)
+        {
+            StatusMessage = "Open a PDF before setting page calibration.";
+            return;
+        }
+        if (CalibrationPdfDistance <= 0 || CalibrationWorldDistance <= 0)
+        {
+            StatusMessage = "Calibration requires positive PDF and real-world distances.";
+            return;
+        }
+        var pageIndex = SelectedTab.CurrentPage - 1;
+        var existing = SelectedTab.PageMeasurementCalibrations.FirstOrDefault(c => c.PageIndex == pageIndex);
+        if (existing is null)
+        {
+            SelectedTab.PageMeasurementCalibrations.Add(new PageMeasurementCalibration
+            {
+                PageIndex = pageIndex,
+                ReferencePdfDistance = CalibrationPdfDistance,
+                KnownWorldDistance = CalibrationWorldDistance,
+                Unit = CalibrationUnit,
+                Precision = MeasurementPrecision
+            });
+        }
+        else
+        {
+            existing.ReferencePdfDistance = CalibrationPdfDistance;
+            existing.KnownWorldDistance = CalibrationWorldDistance;
+            existing.Unit = CalibrationUnit;
+            existing.Precision = MeasurementPrecision;
+        }
+        SelectedTab.IsModified = true;
+        StatusMessage = $"Page {SelectedTab.CurrentPage} calibrated.";
+    }
+
+    public PageMeasurementCalibration? GetPageMeasurementCalibration(int pageIndex)
+        => SelectedTab?.PageMeasurementCalibrations.FirstOrDefault(c => c.PageIndex == pageIndex);
+
     public bool HasOpenDocument => SelectedTab is not null;
     public AnnotationItemViewModel? SelectedAnnotation => SelectedTab?.SelectedAnnotations.FirstOrDefault();
     public bool IsFormatPainterActive => ActiveCursorTool == "FormatPainter";
@@ -254,6 +347,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         _ = SelectedTab.SuppressAndInvalidatePagesAsync(SelectedTab.SelectedAnnotations);
+        MarkupsList.RefreshFilter();
+        OverlayInvalidated?.Invoke();
+    }
+
+    public void CommitTextPropertyEdit(AnnotationTextField field, string oldValue, string newValue)
+    {
+        var annotation = SelectedAnnotation;
+        if (SelectedTab is null || annotation is null || string.Equals(oldValue, newValue, StringComparison.Ordinal)) return;
+        SelectedTab.UndoRedo.Execute(new UpdateAnnotationTextCommand(annotation.Model, field, oldValue, newValue));
+        annotation.NotifyAllChanged();
+        SelectedTab.IsModified = true;
         MarkupsList.RefreshFilter();
         OverlayInvalidated?.Invoke();
     }
@@ -429,7 +533,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             StatusMessage = $"Saving '{Path.GetFileName(targetPath)}'...";
             var annots = SelectedTab.Annotations.Select(a => a.Model).ToList();
             var layers = SelectedTab.Layers.Select(l => l.Model).ToList();
-            await _documentService.SaveDocumentAsync(SelectedTab.FilePath, targetPath, annots, layers);
+            await _documentService.SaveDocumentAsync(SelectedTab.FilePath, targetPath, annots, layers, SelectedTab.PageMeasurementCalibrations);
             SelectedTab.FilePath = targetPath;
             SelectedTab.IsModified = false;
             StatusMessage = $"Saved '{Path.GetFileName(targetPath)}' ({annots.Count} markups, {layers.Count} layers).";

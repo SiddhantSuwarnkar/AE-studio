@@ -22,7 +22,39 @@ public enum AnnotationSubtype
     Cloud,
     CloudPlus,
     Image,
-    Stamp
+    Stamp,
+    Distance,
+    Perimeter,
+    Area,
+    Count
+}
+
+public enum MeasurementUnit
+{
+    Feet,
+    Inches,
+    Meters,
+    Millimeters,
+    Centimeters
+}
+
+public sealed class PageMeasurementCalibration
+{
+    public int PageIndex { get; set; }
+    public double ReferencePdfDistance { get; set; }
+    public double KnownWorldDistance { get; set; }
+    public MeasurementUnit Unit { get; set; } = MeasurementUnit.Feet;
+    public int Precision { get; set; } = 2;
+    public double PointsPerUnit => KnownWorldDistance > 0
+        ? ReferencePdfDistance / KnownWorldDistance
+        : 72;
+}
+
+public sealed class MeasurementValue
+{
+    public double Distance { get; set; }
+    public double Area { get; set; }
+    public int Count { get; set; }
 }
 
 public enum LineStyleKind
@@ -133,6 +165,13 @@ public sealed class AnnotationReply
     public string ReplyType { get; set; } = "R";
 }
 
+public sealed record AnnotationRelationshipModel(
+    string RelationshipType,
+    string SourceAnnotationId,
+    string TargetAnnotationId,
+    string? SourcePdfObjectNumber = null,
+    string? TargetPdfObjectNumber = null);
+
 public sealed class AnnotationModel
 {
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
@@ -167,7 +206,11 @@ public sealed class AnnotationModel
     public int? PdfObjectNumber { get; set; }
     public byte[]? ImageBytesPng { get; set; }
     public Dictionary<string, string> CustomColumns { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<string?> PositionalCustomColumnValues { get; set; } = [];
     public List<AnnotationReply> Replies { get; set; } = [];
+    public MeasurementUnit MeasurementUnit { get; set; } = MeasurementUnit.Feet;
+    public int MeasurementPrecision { get; set; } = 2;
+    public double MeasurementValue { get; set; }
 
     public static bool IsTextMarkup(AnnotationSubtype subtype) => subtype is
         AnnotationSubtype.Highlight or AnnotationSubtype.Underline or
